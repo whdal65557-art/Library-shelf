@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root { --ink:#111; --muted:#8a8a8a; --line:#e3e3e3; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:#fff; color:var(--ink);
+    font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif; }
+  .wrap { max-width:1100px; margin:0 auto; padding:20px 16px 28px; }
+  h1 { margin:0 0 14px; font-size:28px; font-weight:800; letter-spacing:-.04em; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:space-between;
+    border-top:1px solid var(--line); padding-top:14px; margin-bottom:22px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; }
+  .tab, .sort { font:inherit; font-size:13px; padding:5px 12px; border:1px solid var(--line); border-radius:999px;
+    background:#fff; color:var(--ink); cursor:pointer; }
+  .tab[aria-selected="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .sort { color:var(--muted); }
+  .sort:hover, .tab:hover { border-color:#bbb; }
+  #shelf { transition:opacity .15s; }
+  .row { display:flex; align-items:flex-end; gap:1px; min-height:180px; padding:0 2px;
+    border-bottom:2px solid var(--ink); margin-bottom:22px; }
+  .book { display:block; flex:none; position:relative; overflow:hidden; border-radius:1px 1px 0 0;
+    transition:transform .12s; color:#222; text-decoration:none; }
+  .book:hover, .book.active { transform:translateY(-6px); }
+  .book img { display:block; width:100%; height:100%; object-fit:fill; }
+  .book.plain { display:flex; align-items:flex-start; justify-content:center; padding:7px 0; }
+  .book.plain span { writing-mode:vertical-rl; line-height:1; max-height:100%; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .empty { color:var(--muted); padding:40px 0; text-align:center; font-size:14px; }
+  .stats { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 18px; margin-top:-8px; }
+  .count { font-size:22px; font-weight:800; letter-spacing:-.03em; }
+  .count small { font-size:13px; font-weight:600; margin-left:1px; }
+  .meta { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; color:var(--muted); }
+  .meta b { color:var(--ink); font-weight:700; margin-left:4px; }
+  .tip { position:fixed; z-index:10; width:176px; background:#fff; border:1px solid var(--line); border-radius:8px;
+    padding:8px; box-shadow:0 6px 24px rgba(0,0,0,.14); pointer-events:none; font-size:12px; line-height:1.45; }
+  .tip[hidden] { display:none; }
+  .tip img { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; background:#f1f1f1; border-radius:4px; margin-bottom:8px; }
+  .tip .tt { font-weight:700; font-size:13px; word-break:keep-all; }
+  .tip .sub { color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title"></h1>
+  <div class="bar">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <button class="sort" id="sort" type="button"></button>
+  </div>
+  <div id="shelf"></div>
+  <div class="stats" id="stats"></div>
+</div>
+<div id="tip" class="tip" hidden></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  var payload = JSON.parse(document.getElementById('data').textContent);
+  var cfg = payload.config, books = payload.books;
+  var BASE = cfg.baseHeight || 170;
+  var UNIFORM = cfg.heightMode === 'uniform';
+  var NO_DATE = '날짜 없음';
+  var shelfEl = document.getElementById('shelf');
+  var tabsEl = document.getElementById('tabs');
+  var statsEl = document.getElementById('stats');
+  var sortBtn = document.getElementById('sort');
+  var tip = document.getElementById('tip');
+  var touchMode = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+  document.getElementById('title').textContent = cfg.title;
+
+  var byYear = {};
+  books.forEach(function (b) {
+    var y = b.d ? b.d.slice(0, 4) : NO_DATE;
+    (byYear[y] = byYear[y] || []).push(b);
+  });
+  var years = Object.keys(byYear).filter(function (y) { return y !== NO_DATE; }).sort().reverse();
+  if (byYear[NO_DATE]) years.push(NO_DATE);
+  var current = years[0];
+  var newestFirst = true;
+  var token = 0;
+  var activeEl = null;
+  var last = null;
+  var cache = {};
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function widthFor(b) { return b.p ? clamp(Math.round(10 + b.p / 28), 12, 46) : 20; }
+  function colorFor(title) {
+    var h = 5381;
+    for (var i = 0; i < title.length; i++) h = ((h << 5) + h + title.charCodeAt(i)) >>> 0;
+    return 'hsl(' + (h % 360) + ',38%,82%)';
+  }
+  function load(url) {
+    if (cache[url]) return cache[url];
+    cache[url] = new Promise(function (resolve) {
+      var img = new Image(), done = false;
+      function fin(v) { if (!done) { done = true; resolve(v); } }
+      img.onload = function () { fin(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null); };
+      img.onerror = function () { fin(null); };
+      setTimeout(function () { fin(null); }, 6000);
+      img.src = url;
+    });
+    return cache[url];
+  }
+
+  // ----- 탭 / 정렬 -----
+  function drawTabs() {
+    tabsEl.textContent = '';
+    years.forEach(function (y) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tab';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(y === current));
+      btn.textContent = y === NO_DATE ? NO_DATE : y;
+      btn.addEventListener('click', function () { current = y; drawTabs(); render(); });
+      tabsEl.appendChild(btn);
+    });
+    sortBtn.hidden = current === NO_DATE;
+    sortBtn.textContent = '정렬 · ' + (newestFirst ? '최근 읽은 순' : '오래된 순');
+  }
+  sortBtn.addEventListener('click', function () { newestFirst = !newestFirst; drawTabs(); render(); });
+
+  // ----- 렌더 -----
+  function render() {
+    hideTip();
+    var my = ++token;
+    var list = (byYear[current] || []).slice();
+    list.sort(function (a, b) {
+      if (current === NO_DATE) return a.t.localeCompare(b.t, 'ko');
+      var c = a.d < b.d ? -1 : a.d > b.d ? 1 : a.t.localeCompare(b.t, 'ko');
+      return newestFirst ? -c : c;
+    });
+    shelfEl.style.opacity = '.4';
+    Promise.all(list.map(function (b) { return b.s ? load(b.s) : Promise.resolve(null); })).then(function (sizes) {
+      if (my !== token) return;
+      last = { list: list, sizes: sizes };
+      draw();
+      drawStats(list);
+    });
+  }
+
+  function draw() {
+    if (!last) return;
+    var list = last.list, sizes = last.sizes;
+    shelfEl.textContent = '';
+    shelfEl.style.opacity = '1';
+    if (!list.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = '표시할 책이 없어요.';
+      shelfEl.appendChild(e);
+      return;
+    }
+    var hs = sizes.filter(Boolean).map(function (s) { return s.h; }).sort(function (a, b) { return a - b; });
+    var med = hs.length ? hs[Math.floor(hs.length / 2)] : 0;
+    var k = med ? BASE / med : 1;
+    var avail = shelfEl.clientWidth || 600;
+    var rows = [[]], used = 0;
+    list.forEach(function (b, i) {
+      var w = widthFor(b), size = sizes[i], h = BASE;
+      if (size && !UNIFORM) h = clamp(Math.round(size.h * k), 110, 240);
+      if (used + w + 1 > avail && rows[rows.length - 1].length) { rows.push([]); used = 0; }
+      rows[rows.length - 1].push({ b: b, w: w, h: h, img: !!size });
+      used += w + 1;
+    });
+    rows.forEach(function (row) {
+      var rowEl = document.createElement('div');
+      rowEl.className = 'row';
+      row.forEach(function (it) { rowEl.appendChild(bookEl(it)); });
+      shelfEl.appendChild(rowEl);
+    });
+  }
+
+  function bookEl(it) {
+    var b = it.b;
+    var a = document.createElement('a');
+    a.className = 'book';
+    a.style.width = it.w + 'px';
+    a.style.height = it.h + 'px';
+    a.setAttribute('aria-label', b.t);
+    if (b.u) { a.href = b.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+    if (it.img) {
+      var im = document.createElement('img');
+      im.src = b.s; im.alt = '';
+      a.appendChild(im);
+    } else {
+      a.classList.add('plain');
+      a.style.background = colorFor(b.t);
+      var sp = document.createElement('span');
+      sp.textContent = b.t;
+      sp.style.fontSize = clamp(it.w - 5, 9, 12) + 'px';
+      a.appendChild(sp);
+    }
+    a.addEventListener('mouseenter', function () { if (!touchMode) showTip(a, b); });
+    a.addEventListener('mouseleave', function () { if (!touchMode) hideTip(); });
+    a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
+    a.addEventListener('blur', hideTip);
+    a.addEventListener('click', function (e) {
+      if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b); }
+    });
+    return a;
+  }
+
+  // ----- 말풍선 -----
+  function showTip(el, b) {
+    if (activeEl && activeEl !== el) activeEl.classList.remove('active');
+    activeEl = el;
+    el.classList.add('active');
+    tip.textContent = '';
+    if (b.c) {
+      var img = document.createElement('img');
+      img.alt = '';
+      img.onerror = function () { img.remove(); };
+      img.src = b.c;
+      tip.appendChild(img);
+    }
+    var t = document.createElement('div');
+    t.className = 'tt';
+    t.textContent = b.t;
+    tip.appendChild(t);
+    function line(text) {
+      var d = document.createElement('div');
+      d.className = 'sub';
+      d.textContent = text;
+      tip.appendChild(d);
+    }
+    if (b.d) line('읽은 날 ' + b.d);
+    if (b.r) line(new Array(b.r + 1).join('⭐'));
+    if (b.k && b.k.length) line(b.k.join(' · '));
+    tip.hidden = false;
+    var r = el.getBoundingClientRect();
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var left = clamp(r.left + r.width / 2 - tw / 2, 8, Math.max(8, vw - tw - 8));
+    var top = r.top - th - 10;
+    if (top < 8) top = Math.min(r.bottom + 10, Math.max(8, vh - th - 8));
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+  function hideTip() {
+    if (activeEl) activeEl.classList.remove('active');
+    activeEl = null;
+    tip.hidden = true;
+  }
+  document.addEventListener('click', function (e) {
+    if (touchMode && !(e.target.closest && e.target.closest('.book'))) hideTip();
+  });
+
+  // ----- 통계 -----
+  function topOf(counts) {
+    var best = null;
+    Object.keys(counts).forEach(function (key) {
+      if (!best || counts[key] > counts[best]) best = key;
+    });
+    return best;
+  }
+  function drawStats(list) {
+    statsEl.textContent = '';
+    if (!list.length) return;
+    var count = document.createElement('div');
+    count.className = 'count';
+    count.textContent = list.length;
+    var unit = document.createElement('small');
+    unit.textContent = '권';
+    count.appendChild(unit);
+    statsEl.appendChild(count);
+
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    function item(label, value) {
+      var s = document.createElement('span');
+      s.textContent = label;
+      var b = document.createElement('b');
+      b.textContent = value;
+      s.appendChild(b);
+      meta.appendChild(s);
+    }
+    var pages = list.reduce(function (n, b) { return n + (b.p || 0); }, 0);
+    if (pages) item('페이지', pages.toLocaleString('ko-KR') + 'p');
+
+    var months = {};
+    list.forEach(function (b) { if (b.d) { var m = b.d.slice(5, 7); months[m] = (months[m] || 0) + 1; } });
+    var tm = topOf(months);
+    if (tm) item('많이 읽은 달', Number(tm) + '월 · ' + months[tm] + '권');
+
+    var cats = {};
+    list.forEach(function (b) { (b.k || []).forEach(function (c) { cats[c] = (cats[c] || 0) + 1; }); });
+    var tc = topOf(cats);
+    if (tc) item('가장 많이 읽은 분야', tc + ' · ' + cats[tc] + '권');
+
+    var five = list.filter(function (b) { return b.r === 5; }).length;
+    item('별점 5점', five + '권');
+    statsEl.appendChild(meta);
+  }
+
+  var resizeTimer;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(draw, 150);
+  });
+
+  if (!years.length) {
+    shelfEl.innerHTML = '';
+    var e = document.createElement('div');
+    e.className = 'empty';
+    e.textContent = '표시할 책이 없어요.';
+    shelfEl.appendChild(e);
+    sortBtn.hidden = true;
+  } else {
+    drawTabs();
+    render();
+  }
+})();
+</script>
+</body>
+</html>

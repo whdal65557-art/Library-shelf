@@ -1,0 +1,21 @@
+{
+  "widgets": [
+    {
+      "slug": "books",
+      "title": "나의 책장",
+      "layout": "spine-shelf",
+      "databaseId": "7829af2e0dc8448f8274779d831edc10",
+      "filter": { "property": "상태", "select": "읽었음" },
+      "properties": {
+        "date": "읽은 날",
+        "pages": "페이지",
+        "cover": "표지",
+        "spine": "책등 이미지",
+        "rating": "별점",
+        "category": "대분류"
+      },
+      "heightMode": "natural",
+      "baseHeight": 170
+    }
+  ]
+}

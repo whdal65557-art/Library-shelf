@@ -1,0 +1,195 @@
+// 노션 DB를 읽어 정적 HTML 위젯을 만드는 스크립트
+// 사용법: NOTION_TOKEN=... node build.mjs        (실제 빌드 -> dist/)
+//         node build.mjs --sample               (샘플 데이터 미리보기 -> preview/)
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SAMPLE = process.argv.includes('--sample');
+const outDir = path.join(here, SAMPLE ? 'preview' : 'dist');
+const config = JSON.parse(await fs.readFile(path.join(here, 'config.json'), 'utf8'));
+
+// ---------- 노션 API ----------
+const NOTION_VERSION = '2022-06-28';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function notion(pathname, body) {
+  const token = process.env.NOTION_TOKEN;
+  if (!token) throw new Error('NOTION_TOKEN 환경 변수가 없어요. GitHub Secrets에 등록했는지 확인해 주세요.');
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const res = await fetch('https://api.notion.com/v1' + pathname, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Notion-Version': NOTION_VERSION,
+        'Content-Type': 'application/json',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 429 || res.status >= 500) {
+      const wait = Number(res.headers.get('retry-after')) || 1 + attempt;
+      await sleep(wait * 1000);
+      continue;
+    }
+    if (!res.ok) {
+      let msg = '';
+      try { msg = (await res.json()).message || ''; } catch {}
+      throw new Error(`노션 API 오류 ${res.status} (${pathname.split('?')[0]}): ${msg}`);
+    }
+    return res.json();
+  }
+  throw new Error('노션 API가 계속 실패해요. 잠시 후 다시 실행해 주세요.');
+}
+
+// ---------- 속성 읽기 도우미 ----------
+function plain(rich) {
+  return (rich || []).map((t) => t.plain_text).join('');
+}
+function titleOf(page) {
+  for (const p of Object.values(page.properties)) if (p.type === 'title') return plain(p.title).trim();
+  return '';
+}
+function safeUrl(u) {
+  if (!u || typeof u !== 'string') return '';
+  try {
+    const x = new URL(u.trim());
+    return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : '';
+  } catch {
+    return '';
+  }
+}
+function urlProp(p) {
+  if (!p) return '';
+  if (p.type === 'url') return safeUrl(p.url);
+  if (p.type === 'rich_text') return safeUrl(plain(p.rich_text));
+  if (p.type === 'files') {
+    const f = p.files[0];
+    if (!f) return '';
+    return safeUrl(f.type === 'external' ? f.external.url : f.file?.url);
+  }
+  return '';
+}
+function numberProp(p) {
+  return p && p.type === 'number' && typeof p.number === 'number' ? p.number : 0;
+}
+function dateProp(p) {
+  const s = p && p.type === 'date' && p.date ? p.date.start : '';
+  return /^\d{4}-\d{2}-\d{2}/.test(s || '') ? s.slice(0, 10) : '';
+}
+function starCount(p) {
+  const name = p && p.type === 'select' && p.select ? p.select.name : '';
+  return [...name].filter((c) => c === '⭐' || c === '★').length;
+}
+
+// ---------- 실제 데이터 ----------
+async function fetchBooks(w) {
+  if (!/^[0-9a-f]{32}$/i.test(w.databaseId.replace(/-/g, ''))) {
+    throw new Error(`config.json의 databaseId를 실제 DB ID(32자리)로 바꿔 주세요. 현재 값: ${w.databaseId}`);
+  }
+  const pages = [];
+  let cursor;
+  do {
+    const body = { page_size: 100 };
+    if (w.filter) body.filter = { property: w.filter.property, select: { equals: w.filter.select } };
+    if (cursor) body.start_cursor = cursor;
+    const r = await notion(`/databases/${w.databaseId}/query`, body);
+    pages.push(...r.results);
+    cursor = r.has_more ? r.next_cursor : undefined;
+  } while (cursor);
+
+  const P = w.properties;
+  const catIds = new Set();
+  for (const pg of pages) {
+    const rel = pg.properties[P.category];
+    if (rel && rel.type === 'relation') rel.relation.forEach((x) => catIds.add(x.id));
+  }
+  const catNames = {};
+  for (const id of catIds) {
+    const pg = await notion(`/pages/${id}`);
+    catNames[id] = titleOf(pg);
+    await sleep(350);
+  }
+
+  return pages
+    .filter((pg) => !pg.archived)
+    .map((pg) => {
+      const pr = pg.properties;
+      const rel = pr[P.category];
+      return {
+        t: titleOf(pg) || '(제목 없음)',
+        u: safeUrl(pg.url),
+        c: urlProp(pr[P.cover]),
+        s: urlProp(pr[P.spine]),
+        p: numberProp(pr[P.pages]),
+        d: dateProp(pr[P.date]),
+        r: starCount(pr[P.rating]),
+        k: rel && rel.type === 'relation' ? rel.relation.map((x) => catNames[x.id]).filter(Boolean) : [],
+      };
+    });
+}
+
+// ---------- 샘플 데이터 (미리보기용, 가상의 책) ----------
+function sampleBooks() {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  const cats = ['문학', '역사', '과학', '철학', '예술', '사회'];
+  const hues = [8, 28, 48, 150, 190, 215, 265, 320];
+  const svgUri = (svg) => 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+  const spine = (hue, h) =>
+    svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="${h}" viewBox="0 0 40 ${h}"><rect width="40" height="${h}" fill="hsl(${hue},45%,62%)"/><rect y="${h * 0.12}" width="40" height="3" fill="hsl(${hue},40%,92%)"/><rect y="${h * 0.88}" width="40" height="3" fill="hsl(${hue},40%,92%)"/></svg>`);
+  const cover = (hue, n) =>
+    svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300" viewBox="0 0 200 300"><rect width="200" height="300" fill="hsl(${hue},45%,70%)"/><circle cx="100" cy="120" r="46" fill="hsl(${hue},40%,92%)"/><text x="100" y="250" font-size="22" text-anchor="middle" fill="hsl(${hue},40%,25%)" font-family="sans-serif">샘플 ${n}</text></svg>`);
+  const out = [];
+  const make = (n, year, maxDate) => {
+    for (let i = 0; i < n; i++) {
+      const id = out.length + 1;
+      const hue = hues[Math.floor(rnd() * hues.length)];
+      const month = 1 + Math.floor(rnd() * (year === 2026 ? 11 : 12));
+      const day = 1 + Math.floor(rnd() * 27);
+      const hasSpine = rnd() < 0.6;
+      const k = [cats[Math.floor(rnd() * cats.length)]];
+      if (rnd() < 0.25) k.push(cats[Math.floor(rnd() * cats.length)]);
+      out.push({
+        t: `샘플 도서 ${String(id).padStart(2, '0')}`,
+        u: 'https://www.notion.so/',
+        c: cover(hue, id),
+        s: hasSpine ? spine(hue, 300 + Math.floor(rnd() * 90)) : '',
+        p: 120 + Math.floor(rnd() * 700),
+        d: year ? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` : '',
+        r: 1 + Math.floor(rnd() * 5),
+        k: [...new Set(k)],
+      });
+    }
+  };
+  make(30, 2025);
+  make(22, 2026);
+  make(3, 0);
+  return out;
+}
+
+// ---------- HTML 만들기 ----------
+const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const jsonForHtml = (o) =>
+  JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+async function buildWidget(w) {
+  const books = SAMPLE ? sampleBooks() : await fetchBooks(w);
+  const template = await fs.readFile(path.join(here, 'templates', `${w.layout}.html`), 'utf8');
+  const payload = { config: { title: w.title, heightMode: w.heightMode || 'natural', baseHeight: w.baseHeight || 170 }, books };
+  const html = template.replace('__TITLE__', escHtml(w.title)).replace('__DATA__', () => jsonForHtml(payload));
+  const dir = path.join(outDir, w.slug);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'index.html'), html);
+  console.log(`✔ ${w.slug}: 책 ${books.length}권`);
+}
+
+await fs.rm(outDir, { recursive: true, force: true });
+await fs.mkdir(outDir, { recursive: true });
+for (const w of config.widgets) await buildWidget(w);
+const first = config.widgets[0].slug;
+await fs.writeFile(
+  path.join(outDir, 'index.html'),
+  `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${escHtml(first)}/"><a href="${escHtml(first)}/">이동</a>`
+);
+console.log(`완료 → ${path.relative(process.cwd(), outDir) || outDir}`);
