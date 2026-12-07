@@ -82,6 +82,35 @@ function starCount(p) {
   return [...name].filter((c) => c === '⭐' || c === '★').length;
 }
 
+// ---------- 진단: 연동이 실제로 볼 수 있는 DB 목록 ----------
+async function explainVisibleDatabases(wantedId) {
+  console.log('');
+  console.log('=== 진단: DB를 찾지 못했어요. 이 연동이 볼 수 있는 DB 목록이에요 ===');
+  console.log(`config.json의 databaseId: ${wantedId}`);
+  try {
+    const found = [];
+    let cursor;
+    do {
+      const body = { filter: { property: 'object', value: 'database' }, page_size: 100 };
+      if (cursor) body.start_cursor = cursor;
+      const r = await notion('/search', body);
+      found.push(...r.results);
+      cursor = r.has_more ? r.next_cursor : undefined;
+    } while (cursor);
+    if (!found.length) {
+      console.log('볼 수 있는 DB가 하나도 없어요. 연동이 어느 DB/페이지에도 연결되지 않았거나, 다른 워크스페이스의 연동이에요.');
+    }
+    for (const d of found) {
+      console.log(`- ${plain(d.title) || '(제목 없음)'}  →  ${d.id.replace(/-/g, '')}`);
+    }
+    console.log('위 목록에 "전체 책장"이 있으면 그 옆 32자리를 config.json의 databaseId에 넣어 주세요.');
+  } catch (e) {
+    console.log('목록 조회도 실패했어요: ' + e.message);
+  }
+  console.log('=== 진단 끝 ===');
+  console.log('');
+}
+
 // ---------- 실제 데이터 ----------
 async function fetchBooks(w) {
   if (!/^[0-9a-f]{32}$/i.test(w.databaseId.replace(/-/g, ''))) {
@@ -93,7 +122,13 @@ async function fetchBooks(w) {
     const body = { page_size: 100 };
     if (w.filter) body.filter = { property: w.filter.property, select: { equals: w.filter.select } };
     if (cursor) body.start_cursor = cursor;
-    const r = await notion(`/databases/${w.databaseId}/query`, body);
+    let r;
+    try {
+      r = await notion(`/databases/${w.databaseId}/query`, body);
+    } catch (err) {
+      if (String(err.message).includes('404')) await explainVisibleDatabases(w.databaseId);
+      throw err;
+    }
     pages.push(...r.results);
     cursor = r.has_more ? r.next_cursor : undefined;
   } while (cursor);
