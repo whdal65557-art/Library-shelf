@@ -12,16 +12,25 @@
   .wrap { max-width:1100px; margin:0 auto; padding:20px 16px 28px; }
   h1 { margin:0 0 14px; font-size:28px; font-weight:800; letter-spacing:-.04em; }
   .bar { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:space-between;
-    border-top:1px solid var(--line); padding-top:14px; margin-bottom:22px; }
+    border-top:1px solid var(--line); padding-top:14px; }
   .tabs { display:flex; flex-wrap:wrap; gap:6px; }
   .tab, .sort { font:inherit; font-size:13px; padding:5px 12px; border:1px solid var(--line); border-radius:999px;
     background:#fff; color:var(--ink); cursor:pointer; }
   .tab[aria-selected="true"] { background:var(--ink); color:#fff; border-color:var(--ink); }
   .sort { color:var(--muted); }
   .sort:hover, .tab:hover { border-color:#bbb; }
-  #shelf { transition:opacity .15s; }
+  .cats { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .cats:empty { display:none; }
+  .chip { font:inherit; font-size:12px; padding:3px 10px; border:1px solid var(--line); border-radius:6px;
+    background:#fff; color:var(--muted); cursor:pointer; }
+  .chip span { margin-left:2px; opacity:.7; }
+  .chip:hover { border-color:#bbb; }
+  .chip[aria-pressed="true"] { background:#f1f1f1; color:var(--ink); border-color:var(--ink); font-weight:700; }
+  #shelf { transition:opacity .15s; overflow-x:auto; overflow-y:hidden; padding-top:18px;
+    scrollbar-width:thin; cursor:grab; user-select:none; -webkit-user-select:none; }
+  #shelf.dragging { cursor:grabbing; }
   .row { display:flex; align-items:flex-end; gap:1px; min-height:180px; padding:0 2px;
-    border-bottom:2px solid var(--ink); margin-bottom:22px; }
+    width:max-content; min-width:100%; border-bottom:2px solid var(--ink); }
   .book { display:block; flex:none; position:relative; overflow:hidden; border-radius:1px 1px 0 0;
     transition:transform .12s; color:#222; text-decoration:none; }
   .book:hover, .book.active { transform:translateY(-6px); }
@@ -30,7 +39,7 @@
   .book.plain span { writing-mode:vertical-rl; line-height:1; max-height:100%; overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
   .empty { color:var(--muted); padding:40px 0; text-align:center; font-size:14px; }
-  .stats { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 18px; margin-top:-8px; }
+  .stats { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 18px; margin-top:14px; }
   .count { font-size:22px; font-weight:800; letter-spacing:-.03em; }
   .count small { font-size:13px; font-weight:600; margin-left:1px; }
   .meta { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; color:var(--muted); }
@@ -50,6 +59,7 @@
     <div class="tabs" id="tabs" role="tablist"></div>
     <button class="sort" id="sort" type="button"></button>
   </div>
+  <div class="cats" id="cats"></div>
   <div id="shelf"></div>
   <div class="stats" id="stats"></div>
 </div>
@@ -65,6 +75,7 @@
   var shelfEl = document.getElementById('shelf');
   var tabsEl = document.getElementById('tabs');
   var statsEl = document.getElementById('stats');
+  var catsEl = document.getElementById('cats');
   var sortBtn = document.getElementById('sort');
   var tip = document.getElementById('tip');
   var touchMode = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
@@ -79,6 +90,7 @@
   if (byYear[NO_DATE]) years.push(NO_DATE);
   var current = years[0];
   var newestFirst = true;
+  var currentCat = '';
   var token = 0;
   var activeEl = null;
   var last = null;
@@ -122,11 +134,37 @@
   }
   sortBtn.addEventListener('click', function () { newestFirst = !newestFirst; drawTabs(); render(); });
 
+  // ----- 분야 버튼 -----
+  function drawCats(all) {
+    var counts = {};
+    all.forEach(function (b) { (b.k || []).forEach(function (c) { counts[c] = (counts[c] || 0) + 1; }); });
+    var names = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b, 'ko'); });
+    catsEl.textContent = '';
+    if (!names.length) return;
+    function chip(label, value, n) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip';
+      btn.setAttribute('aria-pressed', String(currentCat === value));
+      btn.appendChild(document.createTextNode(label));
+      var num = document.createElement('span');
+      num.textContent = n;
+      btn.appendChild(num);
+      btn.addEventListener('click', function () { currentCat = value; render(); });
+      catsEl.appendChild(btn);
+    }
+    chip('전체', '', all.length);
+    names.forEach(function (c) { chip(c, c, counts[c]); });
+  }
+
   // ----- 렌더 -----
   function render() {
     hideTip();
     var my = ++token;
-    var list = (byYear[current] || []).slice();
+    var all = byYear[current] || [];
+    if (currentCat && !all.some(function (b) { return (b.k || []).indexOf(currentCat) >= 0; })) currentCat = '';
+    drawCats(all);
+    var list = all.filter(function (b) { return !currentCat || (b.k || []).indexOf(currentCat) >= 0; });
     list.sort(function (a, b) {
       if (current === NO_DATE) return a.t.localeCompare(b.t, 'ko');
       var c = a.d < b.d ? -1 : a.d > b.d ? 1 : a.t.localeCompare(b.t, 'ko');
@@ -156,34 +194,29 @@
     var hs = sizes.filter(Boolean).map(function (s) { return s.h; }).sort(function (a, b) { return a - b; });
     var med = hs.length ? hs[Math.floor(hs.length / 2)] : 0;
     var k = med ? BASE / med : 1;
-    var avail = shelfEl.clientWidth || 600;
-    var rows = [[]], used = 0;
+    var rowEl = document.createElement('div');
+    rowEl.className = 'row';
     list.forEach(function (b, i) {
       var w = widthFor(b), size = sizes[i], h = BASE;
       if (size && !UNIFORM) h = clamp(Math.round(size.h * k), 110, 240);
-      if (used + w + 1 > avail && rows[rows.length - 1].length) { rows.push([]); used = 0; }
-      rows[rows.length - 1].push({ b: b, w: w, h: h, img: !!size });
-      used += w + 1;
+      rowEl.appendChild(bookEl({ b: b, w: w, h: h, img: !!size }));
     });
-    rows.forEach(function (row) {
-      var rowEl = document.createElement('div');
-      rowEl.className = 'row';
-      row.forEach(function (it) { rowEl.appendChild(bookEl(it)); });
-      shelfEl.appendChild(rowEl);
-    });
+    shelfEl.appendChild(rowEl);
+    shelfEl.scrollLeft = 0;
   }
 
   function bookEl(it) {
     var b = it.b;
     var a = document.createElement('a');
     a.className = 'book';
+    a.draggable = false;
     a.style.width = it.w + 'px';
     a.style.height = it.h + 'px';
     a.setAttribute('aria-label', b.t);
     if (b.u) { a.href = b.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
     if (it.img) {
       var im = document.createElement('img');
-      im.src = b.s; im.alt = '';
+      im.src = b.s; im.alt = ''; im.draggable = false;
       a.appendChild(im);
     } else {
       a.classList.add('plain');
@@ -295,11 +328,23 @@
     statsEl.appendChild(meta);
   }
 
-  var resizeTimer;
-  window.addEventListener('resize', function () {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(draw, 150);
+  shelfEl.addEventListener('scroll', hideTip);
+  var drag = null, moved = false;
+  shelfEl.addEventListener('mousedown', function (e) {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, left: shelfEl.scrollLeft };
+    moved = false;
   });
+  window.addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x;
+    if (!moved && Math.abs(dx) > 5) { moved = true; hideTip(); shelfEl.classList.add('dragging'); }
+    if (moved) shelfEl.scrollLeft = drag.left - dx;
+  });
+  window.addEventListener('mouseup', function () { drag = null; shelfEl.classList.remove('dragging'); });
+  shelfEl.addEventListener('click', function (e) {
+    if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; }
+  }, true);
 
   if (!years.length) {
     shelfEl.innerHTML = '';
