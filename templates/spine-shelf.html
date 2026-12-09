@@ -43,8 +43,14 @@
   .stats { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 18px; margin-top:14px; }
   .count { font-size:22px; font-weight:800; letter-spacing:-.03em; }
   .count small { font-size:13px; font-weight:600; margin-left:1px; }
-  .meta { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; color:var(--muted); }
+  .meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12px; color:var(--muted); }
   .meta b { color:var(--ink); font-weight:700; margin-left:4px; }
+  .meta .stat { font:inherit; font-size:12px; color:var(--muted); background:none; border:1px solid transparent;
+    border-radius:6px; padding:2px 6px; cursor:pointer; }
+  .meta .stat:hover { border-color:#ccc; }
+  .meta .stat[aria-pressed="true"] { background:#f1f1f1; border-color:var(--ink); }
+  .empty button { font:inherit; font-size:12px; margin-left:6px; padding:3px 10px; border:1px solid var(--line);
+    border-radius:6px; background:#fff; color:var(--ink); cursor:pointer; }
   .tip { position:fixed; z-index:10; width:176px; background:#fff; border:1px solid var(--line); border-radius:8px;
     padding:8px; box-shadow:0 6px 24px rgba(0,0,0,.14); pointer-events:none; font-size:12px; line-height:1.45; }
   .tip[hidden] { display:none; }
@@ -92,6 +98,8 @@
   var current = years[0];
   var newestFirst = true;
   var currentCat = '';
+  var fMonth = '';
+  var fFive = false;
   var token = 0;
   var activeEl = null;
   var last = null;
@@ -127,7 +135,7 @@
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(y === current));
       btn.textContent = y === NO_DATE ? NO_DATE : y;
-      btn.addEventListener('click', function () { current = y; drawTabs(); render(); });
+      btn.addEventListener('click', function () { current = y; fMonth = ''; fFive = false; currentCat = ''; drawTabs(); render(); });
       tabsEl.appendChild(btn);
     });
     sortBtn.hidden = current === NO_DATE;
@@ -165,7 +173,12 @@
     var all = byYear[current] || [];
     if (currentCat && !all.some(function (b) { return (b.k || []).indexOf(currentCat) >= 0; })) currentCat = '';
     drawCats(all);
-    var list = all.filter(function (b) { return !currentCat || (b.k || []).indexOf(currentCat) >= 0; });
+    var list = all.filter(function (b) {
+      if (currentCat && (b.k || []).indexOf(currentCat) < 0) return false;
+      if (fMonth && (b.d || '').slice(5, 7) !== fMonth) return false;
+      if (fFive && b.r !== 5) return false;
+      return true;
+    });
     list.sort(function (a, b) {
       if (current === NO_DATE) return a.t.localeCompare(b.t, 'ko');
       var c = a.d < b.d ? -1 : a.d > b.d ? 1 : a.t.localeCompare(b.t, 'ko');
@@ -176,7 +189,7 @@
       if (my !== token) return;
       last = { list: list, sizes: sizes };
       draw();
-      drawStats(list);
+      drawStats(list, all);
     });
   }
 
@@ -188,7 +201,12 @@
     if (!list.length) {
       var e = document.createElement('div');
       e.className = 'empty';
-      e.textContent = '표시할 책이 없어요.';
+      e.textContent = '조건에 맞는 책이 없어요.';
+      var reset = document.createElement('button');
+      reset.type = 'button';
+      reset.textContent = '조건 모두 해제';
+      reset.addEventListener('click', function () { fMonth = ''; fFive = false; currentCat = ''; render(); });
+      e.appendChild(reset);
       shelfEl.appendChild(e);
       return;
     }
@@ -290,9 +308,9 @@
     });
     return best;
   }
-  function drawStats(list) {
+  function drawStats(list, all) {
     statsEl.textContent = '';
-    if (!list.length) return;
+    if (!all.length) return;
     var count = document.createElement('div');
     count.className = 'count';
     count.textContent = list.length;
@@ -303,29 +321,47 @@
 
     var meta = document.createElement('div');
     meta.className = 'meta';
-    function item(label, value) {
-      var s = document.createElement('span');
-      s.textContent = label;
+    function item(label, value, opts) {
+      var clickable = !!(opts && opts.onClick);
+      var el = document.createElement(clickable ? 'button' : 'span');
+      if (clickable) {
+        el.type = 'button';
+        el.className = 'stat';
+        el.setAttribute('aria-pressed', String(!!opts.active));
+        el.addEventListener('click', opts.onClick);
+      }
+      el.appendChild(document.createTextNode(label));
       var b = document.createElement('b');
       b.textContent = value;
-      s.appendChild(b);
-      meta.appendChild(s);
+      el.appendChild(b);
+      meta.appendChild(el);
     }
     var pages = list.reduce(function (n, b) { return n + (b.p || 0); }, 0);
     if (pages) item('페이지', pages.toLocaleString('ko-KR') + 'p');
 
+    // 아래 세 항목은 연도 전체 기준이고, 누르면 책장에 그 조건이 걸려요 (다시 누르면 해제)
     var months = {};
-    list.forEach(function (b) { if (b.d) { var m = b.d.slice(5, 7); months[m] = (months[m] || 0) + 1; } });
+    all.forEach(function (b) { if (b.d) { var m = b.d.slice(5, 7); months[m] = (months[m] || 0) + 1; } });
     var tm = topOf(months);
-    if (tm) item('많이 읽은 달', Number(tm) + '월 · ' + months[tm] + '권');
+    if (tm) item('많이 읽은 달', Number(tm) + '월 · ' + months[tm] + '권', {
+      active: fMonth === tm,
+      onClick: function () { fMonth = fMonth === tm ? '' : tm; render(); }
+    });
 
     var cats = {};
-    list.forEach(function (b) { (b.k || []).forEach(function (c) { cats[c] = (cats[c] || 0) + 1; }); });
+    all.forEach(function (b) { (b.k || []).forEach(function (c) { cats[c] = (cats[c] || 0) + 1; }); });
     var tc = topOf(cats);
-    if (tc) item('가장 많이 읽은 분야', tc + ' · ' + cats[tc] + '권');
+    if (tc) item('가장 많이 읽은 분야', tc + ' · ' + cats[tc] + '권', {
+      active: currentCat === tc,
+      onClick: function () { currentCat = currentCat === tc ? '' : tc; render(); }
+    });
 
-    var five = list.filter(function (b) { return b.r === 5; }).length;
-    item('별점 5점', five + '권');
+    var five = all.filter(function (b) { return b.r === 5; }).length;
+    if (five) item('별점 5점', five + '권', {
+      active: fFive,
+      onClick: function () { fFive = !fFive; render(); }
+    });
+    else item('별점 5점', '0권');
     statsEl.appendChild(meta);
   }
 
