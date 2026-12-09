@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>__TITLE__</title>
 <style>
   :root { --ink:#111; --muted:#8a8a8a; --line:#e3e3e3; }
@@ -345,6 +346,21 @@
   shelfEl.addEventListener('click', function (e) {
     if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; }
   }, true);
+
+  // 점검용: 주소 끝에 ?debug=1 을 붙이면 책등 이미지 불러오기 결과를 보여줘요
+  if (/[?&]debug\b/.test(location.search)) {
+    var dbg = document.createElement('pre');
+    dbg.style.cssText = 'margin:16px 0 0;padding:10px;background:#f6f6f6;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-all;';
+    document.querySelector('.wrap').appendChild(dbg);
+    var withSpine = books.filter(function (b) { return b.s; });
+    var head = '전체 ' + books.length + '권 / 책등 주소가 읽힌 책 ' + withSpine.length + '권';
+    dbg.textContent = head + '\n불러오는 중...';
+    Promise.all(withSpine.map(function (b) {
+      return load(b.s).then(function (r) { return (r ? 'OK   ' : 'FAIL ') + b.t + '\n     ' + b.s; });
+    })).then(function (lines) {
+      dbg.textContent = head + '\n' + (lines.length ? lines.join('\n') : '(책등 주소가 하나도 읽히지 않았어요)');
+    });
+  }
 
   if (!years.length) {
     shelfEl.innerHTML = '';
