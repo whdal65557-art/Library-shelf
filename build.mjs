@@ -70,6 +70,11 @@ function urlProp(p) {
   }
   return '';
 }
+// 알라딘 표지 주소(.../cover500/k532135015_1.jpg)에서 책등 주소(.../spineflip/K532135015_d.jpg)를 만들어요
+function aladinSpineFromCover(cover) {
+  const m = /^(https:\/\/image\.aladin\.co\.kr\/product\/\d+\/\d+\/)cover[a-z0-9]*\/([A-Za-z]?\d+)_1\.(?:jpg|png)(?:\?.*)?$/i.exec(cover || '');
+  return m ? `${m[1]}spineflip/${m[2].toUpperCase()}_d.jpg` : '';
+}
 function numberProp(p) {
   return p && p.type === 'number' && typeof p.number === 'number' ? p.number : 0;
 }
@@ -151,11 +156,14 @@ async function fetchBooks(w) {
     .map((pg) => {
       const pr = pg.properties;
       const rel = pr[P.category];
+      const cover = urlProp(pr[P.cover]);
+      let spine = urlProp(pr[P.spine]);
+      if (!spine && w.deriveSpine === 'aladin') spine = aladinSpineFromCover(cover);
       return {
         t: titleOf(pg) || '(제목 없음)',
         u: safeUrl(pg.url),
-        c: urlProp(pr[P.cover]),
-        s: urlProp(pr[P.spine]),
+        c: cover,
+        s: spine,
         p: numberProp(pr[P.pages]),
         d: dateProp(pr[P.date]),
         r: starCount(pr[P.rating]),
@@ -216,7 +224,7 @@ async function buildWidget(w) {
   const dir = path.join(outDir, w.slug);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'index.html'), html);
-  console.log(`✔ ${w.slug}: 책 ${books.length}권`);
+  console.log(`✔ ${w.slug}: 책 ${books.length}권 (책등 주소 ${books.filter((b) => b.s).length}권)`);
 }
 
 await fs.rm(outDir, { recursive: true, force: true });
