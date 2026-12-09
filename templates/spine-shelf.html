@@ -27,9 +27,16 @@
   .chip span { margin-left:2px; opacity:.7; }
   .chip:hover { border-color:#bbb; }
   .chip[aria-pressed="true"] { background:#f1f1f1; color:var(--ink); border-color:var(--ink); font-weight:700; }
-  #shelf { transition:opacity .15s; overflow-x:auto; overflow-y:hidden; padding-top:18px;
+  #shelf { transition:opacity .15s; }
+  .scroller { overflow-x:auto; overflow-y:hidden; padding-top:18px;
     scrollbar-width:thin; cursor:grab; user-select:none; -webkit-user-select:none; }
-  #shelf.dragging { cursor:grabbing; }
+  .scroller.dragging { cursor:grabbing; }
+  .group { margin-top:6px; }
+  .group:first-child { margin-top:0; }
+  .ghead { font-size:15px; font-weight:800; letter-spacing:-.02em; margin:14px 0 -6px; }
+  .ghead small { font-size:12px; font-weight:600; color:var(--muted); margin-left:6px; }
+  .group:first-child .ghead { margin-top:4px; }
+  .loading { color:var(--muted); font-size:12px; padding:70px 0 20px; border-bottom:2px solid var(--ink); }
   .row { display:flex; align-items:flex-end; gap:1px; min-height:180px; padding:0 2px;
     width:max-content; min-width:100%; border-bottom:2px solid var(--ink); }
   .book { display:block; flex:none; position:relative; overflow:hidden; border-radius:1px 1px 0 0;
@@ -79,6 +86,9 @@
   var BASE = cfg.baseHeight || 170;
   var UNIFORM = cfg.heightMode === 'uniform';
   var NO_DATE = '날짜 없음';
+  var ALL = '__all__';
+  var refMed = 0;
+  var MAXQ = 8, running = 0, queue = [];
   var shelfEl = document.getElementById('shelf');
   var tabsEl = document.getElementById('tabs');
   var statsEl = document.getElementById('stats');
@@ -102,7 +112,6 @@
   var fFive = false;
   var token = 0;
   var activeEl = null;
-  var last = null;
   var cache = {};
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -112,30 +121,39 @@
     for (var i = 0; i < title.length; i++) h = ((h << 5) + h + title.charCodeAt(i)) >>> 0;
     return 'hsl(' + (h % 360) + ',38%,82%)';
   }
+  function pump() {
+    while (running < MAXQ && queue.length) {
+      (function (job) {
+        running++;
+        var img = new Image(), done = false;
+        function fin(v) {
+          if (done) return;
+          done = true; running--; job.resolve(v); pump();
+        }
+        img.onload = function () { fin(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null); };
+        img.onerror = function () { fin(null); };
+        setTimeout(function () { fin(null); }, 7000);
+        img.src = job.url;
+      })(queue.shift());
+    }
+  }
   function load(url) {
     if (cache[url]) return cache[url];
-    cache[url] = new Promise(function (resolve) {
-      var img = new Image(), done = false;
-      function fin(v) { if (!done) { done = true; resolve(v); } }
-      img.onload = function () { fin(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null); };
-      img.onerror = function () { fin(null); };
-      setTimeout(function () { fin(null); }, 6000);
-      img.src = url;
-    });
+    cache[url] = new Promise(function (resolve) { queue.push({ url: url, resolve: resolve }); pump(); });
     return cache[url];
   }
 
   // ----- 탭 / 정렬 -----
   function drawTabs() {
     tabsEl.textContent = '';
-    years.forEach(function (y) {
+    [ALL].concat(years).forEach(function (y) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tab';
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(y === current));
-      btn.textContent = y === NO_DATE ? NO_DATE : y;
-      btn.addEventListener('click', function () { current = y; fMonth = ''; fFive = false; currentCat = ''; drawTabs(); render(); });
+      btn.textContent = y === ALL ? '전체' : y;
+      btn.addEventListener('click', function () { current = y; resetFilters(); drawTabs(); render(); });
       tabsEl.appendChild(btn);
     });
     sortBtn.hidden = current === NO_DATE;
@@ -162,40 +180,25 @@
       btn.addEventListener('click', function () { currentCat = value; render(); });
       catsEl.appendChild(btn);
     }
-    chip('전체', '', all.length);
+    chip('모든 분야', '', all.length);
     names.forEach(function (c) { chip(c, c, counts[c]); });
   }
 
   // ----- 렌더 -----
+  function resetFilters() { fMonth = ''; fFive = false; currentCat = ''; }
   function render() {
     hideTip();
     var my = ++token;
-    var all = byYear[current] || [];
+    var all = current === ALL ? books : (byYear[current] || []);
     if (currentCat && !all.some(function (b) { return (b.k || []).indexOf(currentCat) >= 0; })) currentCat = '';
     drawCats(all);
     var list = all.filter(function (b) {
       if (currentCat && (b.k || []).indexOf(currentCat) < 0) return false;
-      if (fMonth && (b.d || '').slice(5, 7) !== fMonth) return false;
+      if (fMonth && (b.d || '').slice(0, 7) !== fMonth) return false;
       if (fFive && b.r !== 5) return false;
       return true;
     });
-    list.sort(function (a, b) {
-      if (current === NO_DATE) return a.t.localeCompare(b.t, 'ko');
-      var c = a.d < b.d ? -1 : a.d > b.d ? 1 : a.t.localeCompare(b.t, 'ko');
-      return newestFirst ? -c : c;
-    });
-    shelfEl.style.opacity = '.4';
-    Promise.all(list.map(function (b) { return b.s ? load(b.s) : Promise.resolve(null); })).then(function (sizes) {
-      if (my !== token) return;
-      last = { list: list, sizes: sizes };
-      draw();
-      drawStats(list, all);
-    });
-  }
-
-  function draw() {
-    if (!last) return;
-    var list = last.list, sizes = last.sizes;
+    drawStats(list, all);
     shelfEl.textContent = '';
     shelfEl.style.opacity = '1';
     if (!list.length) {
@@ -205,23 +208,67 @@
       var reset = document.createElement('button');
       reset.type = 'button';
       reset.textContent = '조건 모두 해제';
-      reset.addEventListener('click', function () { fMonth = ''; fFive = false; currentCat = ''; render(); });
+      reset.addEventListener('click', function () { resetFilters(); render(); });
       e.appendChild(reset);
       shelfEl.appendChild(e);
       return;
     }
-    var hs = sizes.filter(Boolean).map(function (s) { return s.h; }).sort(function (a, b) { return a - b; });
-    var med = hs.length ? hs[Math.floor(hs.length / 2)] : 0;
-    var k = med ? BASE / med : 1;
-    var rowEl = document.createElement('div');
-    rowEl.className = 'row';
-    list.forEach(function (b, i) {
-      var w = widthFor(b), size = sizes[i], h = BASE;
-      if (size && !UNIFORM) h = clamp(Math.round(size.h * k), 110, 240);
-      rowEl.appendChild(bookEl({ b: b, w: w, h: h, img: !!size }));
+    var dated = list.filter(function (b) { return b.d; });
+    var undated = list.filter(function (b) { return !b.d; });
+    dated.sort(function (a, b) {
+      var c = a.d < b.d ? -1 : a.d > b.d ? 1 : a.t.localeCompare(b.t, 'ko');
+      return newestFirst ? -c : c;
     });
-    shelfEl.appendChild(rowEl);
-    shelfEl.scrollLeft = 0;
+    undated.sort(function (a, b) { return a.t.localeCompare(b.t, 'ko'); });
+    var groups = [];
+    if (current === ALL) {
+      var idx = {};
+      dated.forEach(function (b) {
+        var y = b.d.slice(0, 4);
+        if (!(y in idx)) { idx[y] = groups.length; groups.push({ label: y + '년', items: [] }); }
+        groups[idx[y]].items.push(b);
+      });
+      if (undated.length) groups.push({ label: NO_DATE, items: undated });
+    } else {
+      groups.push({ label: '', items: dated.concat(undated) });
+    }
+    groups.forEach(function (g) {
+      var box = document.createElement('div');
+      box.className = 'group';
+      if (g.label) {
+        var h = document.createElement('div');
+        h.className = 'ghead';
+        h.appendChild(document.createTextNode(g.label));
+        var sm = document.createElement('small');
+        sm.textContent = g.items.length + '권';
+        h.appendChild(sm);
+        box.appendChild(h);
+      }
+      var ph = document.createElement('div');
+      ph.className = 'loading';
+      ph.textContent = '불러오는 중...';
+      box.appendChild(ph);
+      shelfEl.appendChild(box);
+      Promise.all(g.items.map(function (b) { return b.s ? load(b.s) : Promise.resolve(null); })).then(function (sizes) {
+        if (my !== token) return;
+        if (!refMed) {
+          var hs0 = sizes.filter(Boolean).map(function (z) { return z.h; }).sort(function (a, b) { return a - b; });
+          if (hs0.length) refMed = hs0[Math.floor(hs0.length / 2)];
+        }
+        var k = refMed ? BASE / refMed : 1;
+        var sc = document.createElement('div');
+        sc.className = 'scroller';
+        var rowEl = document.createElement('div');
+        rowEl.className = 'row';
+        g.items.forEach(function (b, i) {
+          var w = widthFor(b), size = sizes[i], hh = BASE;
+          if (size && !UNIFORM) hh = clamp(Math.round(size.h * k), 110, 240);
+          rowEl.appendChild(bookEl({ b: b, w: w, h: hh, img: !!size }));
+        });
+        sc.appendChild(rowEl);
+        box.replaceChild(sc, ph);
+      });
+    });
   }
 
   function bookEl(it) {
@@ -301,10 +348,10 @@
   });
 
   // ----- 통계 -----
-  function topOf(counts) {
+  function topOf(counts, latestWins) {
     var best = null;
-    Object.keys(counts).forEach(function (key) {
-      if (!best || counts[key] > counts[best]) best = key;
+    Object.keys(counts).sort().forEach(function (key) {
+      if (!best || counts[key] > counts[best] || (latestWins && counts[key] === counts[best])) best = key;
     });
     return best;
   }
@@ -341,9 +388,9 @@
 
     // 아래 세 항목은 연도 전체 기준이고, 누르면 책장에 그 조건이 걸려요 (다시 누르면 해제)
     var months = {};
-    all.forEach(function (b) { if (b.d) { var m = b.d.slice(5, 7); months[m] = (months[m] || 0) + 1; } });
-    var tm = topOf(months);
-    if (tm) item('많이 읽은 달', Number(tm) + '월 · ' + months[tm] + '권', {
+    all.forEach(function (b) { if (b.d) { var m = b.d.slice(0, 7); months[m] = (months[m] || 0) + 1; } });
+    var tm = topOf(months, true);
+    if (tm) item('많이 읽은 달', (current === ALL ? tm.slice(0, 4) + '년 ' : '') + Number(tm.slice(5, 7)) + '월 · ' + months[tm] + '권', {
       active: fMonth === tm,
       onClick: function () { fMonth = fMonth === tm ? '' : tm; render(); }
     });
@@ -365,20 +412,25 @@
     statsEl.appendChild(meta);
   }
 
-  shelfEl.addEventListener('scroll', hideTip);
+  shelfEl.addEventListener('scroll', hideTip, true);
   var drag = null, moved = false;
   shelfEl.addEventListener('mousedown', function (e) {
     if (e.button !== 0) return;
-    drag = { x: e.clientX, left: shelfEl.scrollLeft };
+    var el = e.target.closest && e.target.closest('.scroller');
+    if (!el) return;
+    drag = { el: el, x: e.clientX, left: el.scrollLeft };
     moved = false;
   });
   window.addEventListener('mousemove', function (e) {
     if (!drag) return;
     var dx = e.clientX - drag.x;
-    if (!moved && Math.abs(dx) > 5) { moved = true; hideTip(); shelfEl.classList.add('dragging'); }
-    if (moved) shelfEl.scrollLeft = drag.left - dx;
+    if (!moved && Math.abs(dx) > 5) { moved = true; hideTip(); drag.el.classList.add('dragging'); }
+    if (moved) drag.el.scrollLeft = drag.left - dx;
   });
-  window.addEventListener('mouseup', function () { drag = null; shelfEl.classList.remove('dragging'); });
+  window.addEventListener('mouseup', function () {
+    if (drag) drag.el.classList.remove('dragging');
+    drag = null;
+  });
   shelfEl.addEventListener('click', function (e) {
     if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; }
   }, true);
