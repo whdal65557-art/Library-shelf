@@ -4,6 +4,7 @@
       "slug": "books",
       "title": "나의 책장",
       "layout": "spine-shelf",
+      "deriveSpine": "aladin",
       "databaseId": "f12e42ae42a84769803bc74591b1b89a",
       "filter": { "property": "상태", "select": "읽었음" },
       "properties": {
