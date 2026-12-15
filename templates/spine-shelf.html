@@ -22,6 +22,15 @@
   .sort:hover, .tab:hover { border-color:#bbb; }
   .cats { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   .cats:empty { display:none; }
+  .fold { display:none; font:inherit; font-size:13px; padding:5px 12px; border:1px solid var(--ink); border-radius:999px;
+    background:#fff; color:var(--ink); cursor:pointer; }
+  @media (max-width:640px) {
+    .fold { display:inline-block; }
+    .tabs, .cats { display:none; }
+    .wrap.open .tabs { display:flex; order:3; width:100%; }
+    .wrap.open .cats { display:flex; }
+    .wrap.open .cats:empty { display:none; }
+  }
   .chip { font:inherit; font-size:12px; padding:3px 10px; border:1px solid var(--line); border-radius:6px;
     background:#fff; color:var(--muted); cursor:pointer; }
   .chip span { margin-left:2px; opacity:.7; }
@@ -44,7 +53,7 @@
   .book { display:block; flex:none; position:relative; border-radius:1px 1px 0 0;
     transition:transform .12s; color:#222; text-decoration:none; }
   .book:hover, .book.active { transform:translateY(-6px); }
-  .book img { display:block; width:100%; height:100%; object-fit:fill; border-radius:1px 1px 0 0; }
+  .book img { display:block; width:100%; height:100%; object-fit:cover; border-radius:1px 1px 0 0; }
   .crown { position:absolute; left:50%; bottom:100%; margin-bottom:4px; transform:translateX(-50%);
     pointer-events:none; background:url("data:image/svg+xml,%3Csvg viewBox=%221.5 7 85 71%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cpath d=%22M78.489 29.9089L71.5 64.5V70.5C71.5 73.8333 69.8333 75.5 66.5 75.5H20.5C17.1667 75.5 15.5 73.8333 15.5 70.5V64.5L8.51102 29.9089L11.3533 28.0594L27.5 39.5L41.0133 18.4699H45.9867L59.5 39.5L75.6467 28.0594L78.489 29.9089Z%22 fill=%22%23F8C926%22/%3E%3Cpath d=%22M78.489 29.9089L71.5 64.5V70.5C71.5 73.8333 69.8333 75.5 66.5 75.5H20.5C17.1667 75.5 15.5 73.8333 15.5 70.5V64.5L8.51102 29.9089M11.3533 28.0594L27.5 39.5L41.0133 18.4699M45.9867 18.4699L59.5 39.5L75.6467 28.0594%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Ccircle cx=%227.6%22 cy=%2225.4%22 r=%224.6%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Ccircle cx=%2243.5%22 cy=%2214.6%22 r=%224.6%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Ccircle cx=%2279.4%22 cy=%2225.4%22 r=%224.6%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Cpath d=%22M17 67H73%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3C/svg%3E") center/contain no-repeat; }
   .book.plain { display:flex; align-items:flex-start; justify-content:center; padding:7px 0; }
@@ -75,6 +84,7 @@
 <div class="wrap">
   <h1 id="title"></h1>
   <div class="bar">
+    <button class="fold" id="fold" type="button" aria-expanded="false"></button>
     <div class="tabs" id="tabs" role="tablist"></div>
     <button class="sort" id="sort" type="button"></button>
   </div>
@@ -99,6 +109,8 @@
   var statsEl = document.getElementById('stats');
   var catsEl = document.getElementById('cats');
   var sortBtn = document.getElementById('sort');
+  var foldBtn = document.getElementById('fold');
+  var wrapEl = document.querySelector('.wrap');
   var tip = document.getElementById('tip');
   var touchMode = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
   document.getElementById('title').textContent = cfg.title;
@@ -148,6 +160,15 @@
     return cache[url];
   }
 
+  // ----- 모바일: 탭 접기 -----
+  function updateFold() {
+    var open = wrapEl.classList.contains('open');
+    foldBtn.textContent = (current === ALL ? '전체' : current) + ' · ' + (currentCat || '모든 분야') + (open ? ' ▴' : ' ▾');
+    foldBtn.setAttribute('aria-expanded', String(open));
+  }
+  function closeFold() { wrapEl.classList.remove('open'); updateFold(); }
+  foldBtn.addEventListener('click', function () { wrapEl.classList.toggle('open'); updateFold(); });
+
   // ----- 탭 / 정렬 -----
   function drawTabs() {
     tabsEl.textContent = '';
@@ -158,7 +179,7 @@
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(y === current));
       btn.textContent = y === ALL ? '전체' : y;
-      btn.addEventListener('click', function () { current = y; resetFilters(); drawTabs(); render(); });
+      btn.addEventListener('click', function () { current = y; resetFilters(); closeFold(); drawTabs(); render(); });
       tabsEl.appendChild(btn);
     });
     sortBtn.hidden = current === NO_DATE;
@@ -182,7 +203,7 @@
       var num = document.createElement('span');
       num.textContent = n;
       btn.appendChild(num);
-      btn.addEventListener('click', function () { currentCat = value; render(); });
+      btn.addEventListener('click', function () { currentCat = value; closeFold(); render(); });
       catsEl.appendChild(btn);
     }
     chip('모든 분야', '', all.length);
@@ -197,6 +218,7 @@
     var all = current === ALL ? books : (byYear[current] || []);
     if (currentCat && !all.some(function (b) { return (b.k || []).indexOf(currentCat) >= 0; })) currentCat = '';
     drawCats(all);
+    updateFold();
     var list = all.filter(function (b) {
       if (currentCat && (b.k || []).indexOf(currentCat) < 0) return false;
       if (fMonth && (b.d || '').slice(0, 7) !== fMonth) return false;
@@ -268,6 +290,10 @@
         g.items.forEach(function (b, i) {
           var w = widthFor(b), size = sizes[i], hh = BASE;
           if (size && !UNIFORM) hh = clamp(Math.round(size.h * k), 110, 240);
+          if (size) {
+            var wn = size.w * hh / size.h;
+            w = Math.max(8, clamp(w, Math.round(wn * 0.85), Math.round(wn * 1.15)));
+          }
           rowEl.appendChild(bookEl({ b: b, w: w, h: hh, img: !!size }));
         });
         sc.appendChild(rowEl);
