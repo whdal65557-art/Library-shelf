@@ -138,38 +138,89 @@ async function fetchBooks(w) {
     cursor = r.has_more ? r.next_cursor : undefined;
   } while (cursor);
 
+  await loadCatNames(pages.filter((pg) => !pg.archived), w);
+  return pages.filter((pg) => !pg.archived).map((pg) => toBook(pg, w));
+}
+
+// 분야(대분류) 이름 캐시
+const catCache = {};
+async function loadCatNames(pages, w) {
   const P = w.properties;
-  const catIds = new Set();
   for (const pg of pages) {
     const rel = pg.properties[P.category];
-    if (rel && rel.type === 'relation') rel.relation.forEach((x) => catIds.add(x.id));
+    if (!rel || rel.type !== 'relation') continue;
+    for (const x of rel.relation) {
+      if (catCache[x.id] !== undefined) continue;
+      const cp = await notion(`/pages/${x.id}`);
+      catCache[x.id] = titleOf(cp);
+      await sleep(350);
+    }
   }
-  const catNames = {};
-  for (const id of catIds) {
-    const pg = await notion(`/pages/${id}`);
-    catNames[id] = titleOf(pg);
-    await sleep(350);
-  }
+}
+function toBook(pg, w) {
+  const P = w.properties;
+  const pr = pg.properties;
+  const rel = pr[P.category];
+  const cover = urlProp(pr[P.cover]);
+  let spine = urlProp(pr[P.spine]);
+  if (!spine && w.deriveSpine === 'aladin') spine = aladinSpineFromCover(cover);
+  return {
+    t: titleOf(pg) || '(제목 없음)',
+    u: safeUrl(pg.url),
+    c: cover,
+    s: spine,
+    p: numberProp(pr[P.pages]),
+    d: dateProp(pr[P.date]),
+    r: starCount(pr[P.rating]),
+    k: rel && rel.type === 'relation' ? rel.relation.map((x) => catCache[x.id]).filter(Boolean) : [],
+  };
+}
 
-  return pages
-    .filter((pg) => !pg.archived)
-    .map((pg) => {
-      const pr = pg.properties;
-      const rel = pr[P.category];
-      const cover = urlProp(pr[P.cover]);
-      let spine = urlProp(pr[P.spine]);
-      if (!spine && w.deriveSpine === 'aladin') spine = aladinSpineFromCover(cover);
-      return {
-        t: titleOf(pg) || '(제목 없음)',
-        u: safeUrl(pg.url),
-        c: cover,
-        s: spine,
-        p: numberProp(pr[P.pages]),
-        d: dateProp(pr[P.date]),
-        r: starCount(pr[P.rating]),
-        k: rel && rel.type === 'relation' ? rel.relation.map((x) => catNames[x.id]).filter(Boolean) : [],
-      };
-    });
+// ---------- 지금 읽는 책 ("빌린 책" DB의 독서 중 + 관계형으로 전체 책장 연결) ----------
+async function fetchReading(w) {
+  const R = w.reading;
+  if (!R) return [];
+  try {
+    const id = R.databaseId.replace(/-/g, '');
+    const schema = await notion(`/databases/${id}`);
+    const prop = schema.properties[R.filter.property];
+    if (!prop) throw new Error(`"${R.filter.property}" 속성을 찾지 못했어요.`);
+    if (prop.type !== 'select' && prop.type !== 'status') throw new Error(`"${R.filter.property}" 속성이 선택/상태 유형이 아니에요 (${prop.type}).`);
+    const filter = { property: R.filter.property, [prop.type]: { equals: R.filter.value } };
+    const loans = [];
+    let cursor;
+    do {
+      const body = { page_size: 100, filter };
+      if (cursor) body.start_cursor = cursor;
+      const r = await notion(`/databases/${id}/query`, body);
+      loans.push(...r.results);
+      cursor = r.has_more ? r.next_cursor : undefined;
+    } while (cursor);
+
+    const out = [];
+    const seen = new Set();
+    for (const loan of loans.filter((x) => !x.archived)) {
+      const rel = loan.properties[R.relation];
+      const ids = rel && rel.type === 'relation' ? rel.relation.map((x) => x.id) : [];
+      if (!ids.length) {
+        out.push({ t: titleOf(loan) || '(제목 없음)', u: safeUrl(loan.url), c: '', s: '', p: 0, d: '', r: 0, k: [] });
+        continue;
+      }
+      for (const bid of ids) {
+        if (seen.has(bid)) continue;
+        seen.add(bid);
+        const bp = await notion(`/pages/${bid}`);
+        await loadCatNames([bp], w);
+        out.push(toBook(bp, w));
+        await sleep(350);
+      }
+    }
+    return out;
+  } catch (err) {
+    console.log('⚠ 지금 읽는 책을 가져오지 못했어요 (책장은 그대로 만들어요): ' + err.message);
+    if (String(err.message).includes('404')) console.log('  → "빌린 책" DB에 위젯용 노션 연동(책장 위젯)이 연결됐는지 확인해 주세요.');
+    return [];
+  }
 }
 
 // ---------- 샘플 데이터 (미리보기용, 가상의 책) ----------
@@ -211,6 +262,11 @@ function sampleBooks() {
   return out;
 }
 
+function sampleReading() {
+  const all = sampleBooks();
+  return [all[3], all[10], all[40]].map((b) => ({ ...b, d: '' }));
+}
+
 // ---------- HTML 만들기 ----------
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const jsonForHtml = (o) =>
@@ -219,12 +275,13 @@ const jsonForHtml = (o) =>
 async function buildWidget(w) {
   const books = SAMPLE ? sampleBooks() : await fetchBooks(w);
   const template = await fs.readFile(path.join(here, 'templates', `${w.layout}.html`), 'utf8');
-  const payload = { config: { title: w.title, heightMode: w.heightMode || 'natural', baseHeight: w.baseHeight || 170 }, books };
+  const reading = SAMPLE ? sampleReading() : await fetchReading(w);
+  const payload = { config: { title: w.title, heightMode: w.heightMode || 'natural', baseHeight: w.baseHeight || 170 }, books, reading };
   const html = template.replace('__TITLE__', escHtml(w.title)).replace('__DATA__', () => jsonForHtml(payload));
   const dir = path.join(outDir, w.slug);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'index.html'), html);
-  console.log(`✔ ${w.slug}: 책 ${books.length}권 (책등 주소 ${books.filter((b) => b.s).length}권)`);
+  console.log(`✔ ${w.slug}: 책 ${books.length}권 (책등 주소 ${books.filter((b) => b.s).length}권), 지금 읽는 책 ${reading.length}권`);
 }
 
 await fs.rm(outDir, { recursive: true, force: true });
