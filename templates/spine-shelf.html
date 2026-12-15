@@ -40,9 +40,19 @@
   .scroller { overflow-x:auto; overflow-y:hidden; padding-top:50px;
     padding-bottom:8px; scrollbar-width:thin; cursor:grab; user-select:none; -webkit-user-select:none; }
   .scroller.dragging { cursor:grabbing; }
-  #reading { margin-bottom:14px; }
-  #reading .scroller { padding-top:30px; }
-  #reading .row { min-height:0; }
+  #reading { margin-bottom:18px; }
+  .rcards { display:flex; flex-wrap:wrap; gap:18px 16px; padding:14px 2px 4px; }
+  .rcard { display:block; width:150px; color:inherit; text-decoration:none; }
+  .rcard .cv { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:3px;
+    box-shadow:0 4px 10px rgba(0,0,0,.18); background:#f1f1f1; transition:transform .12s; }
+  .rcard:hover .cv { transform:translateY(-4px); }
+  .rcard .cv.plain { display:flex; align-items:center; justify-content:center; padding:10px; text-align:center;
+    font-weight:700; font-size:14px; word-break:keep-all; color:#222; }
+  .rcard .due { margin-top:9px; font-size:13px; font-weight:800; }
+  .rcard .due.red { color:#d93025; }
+  .rcard .rt { margin-top:3px; font-size:12px; line-height:1.4; color:var(--muted); word-break:keep-all;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  @media (max-width:640px) { .rcard { width:calc(50% - 8px); } }
   .group { margin-top:6px; }
   .group:first-child { margin-top:0; }
   .ghead { font-size:15px; font-weight:800; letter-spacing:-.02em; margin:14px 0 -6px; }
@@ -169,36 +179,54 @@
   var reading = payload.reading || [];
   function drawReading() {
     if (!reading.length) { readingEl.hidden = true; return; }
-    Promise.all(reading.map(function (b) { return b.s ? load(b.s) : Promise.resolve(null); })).then(function (sizes) {
-      var med = refMed;
-      if (!med) {
-        var hs = sizes.filter(Boolean).map(function (z) { return z.h; }).sort(function (a, b) { return a - b; });
-        med = hs.length ? hs[Math.floor(hs.length / 2)] : 0;
+    readingEl.textContent = '';
+    var h = document.createElement('div');
+    h.className = 'ghead';
+    h.appendChild(document.createTextNode('지금 읽는 책'));
+    var sm = document.createElement('small');
+    sm.textContent = reading.length + '권';
+    h.appendChild(sm);
+    readingEl.appendChild(h);
+    var wrap = document.createElement('div');
+    wrap.className = 'rcards';
+    reading.forEach(function (b) {
+      var a = document.createElement('a');
+      a.className = 'rcard';
+      a.draggable = false;
+      a.setAttribute('aria-label', b.t);
+      if (b.u) { a.href = b.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      function plain() {
+        var d = document.createElement('div');
+        d.className = 'cv plain';
+        d.style.background = colorFor(b.t);
+        d.textContent = b.t;
+        return d;
       }
-      var k = med ? BASE / med : 1, S = 0.75;
-      readingEl.textContent = '';
-      var h = document.createElement('div');
-      h.className = 'ghead';
-      h.appendChild(document.createTextNode('지금 읽는 책'));
-      var sm = document.createElement('small');
-      sm.textContent = reading.length + '권';
-      h.appendChild(sm);
-      readingEl.appendChild(h);
-      var sc = document.createElement('div');
-      sc.className = 'scroller';
-      var rowEl = document.createElement('div');
-      rowEl.className = 'row';
-      reading.forEach(function (b, i) {
-        var w = widthFor(b), size = sizes[i], hh = BASE;
-        if (size && !UNIFORM) hh = clamp(Math.round(size.h * k), 110, 240);
-        if (size) w = clamp(Math.round(size.w * hh / size.h), 8, 120);
-        var el = bookEl({ b: b, w: Math.round(w * S), h: Math.round(hh * S), img: !!size });
-        rowEl.appendChild(el);
-      });
-      sc.appendChild(rowEl);
-      readingEl.appendChild(sc);
-      readingEl.hidden = false;
+      if (b.c) {
+        var im = document.createElement('img');
+        im.className = 'cv';
+        im.alt = '';
+        im.draggable = false;
+        im.onerror = function () { if (im.parentNode) im.parentNode.replaceChild(plain(), im); };
+        im.src = b.c;
+        a.appendChild(im);
+      } else {
+        a.appendChild(plain());
+      }
+      if (b.x) {
+        var du = document.createElement('div');
+        du.className = 'due' + (b.xr ? ' red' : '');
+        du.textContent = b.x;
+        a.appendChild(du);
+      }
+      var t = document.createElement('div');
+      t.className = 'rt';
+      t.textContent = b.t;
+      a.appendChild(t);
+      wrap.appendChild(a);
     });
+    readingEl.appendChild(wrap);
+    readingEl.hidden = false;
   }
 
   // ----- 모바일: 탭 접기 -----
