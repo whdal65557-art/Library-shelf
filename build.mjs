@@ -197,13 +197,36 @@ async function fetchReading(w) {
       cursor = r.has_more ? r.next_cursor : undefined;
     } while (cursor);
 
+    // 현재 대출 중인 책은 "빌린 책" 페이지로, 그 외에는 전체 책장 페이지로 연결 (연결이 없으면 빌린 책 페이지)
+    const L = R.loan || {};
+    const loanProp = L.property || '상태';
+    const loanValues = L.values || ['대출중', '연체 중'];
+    const statusOf = (pg) => {
+      const p = pg.properties[loanProp];
+      return p ? (p.select && p.select.name) || (p.status && p.status.name) || '' : '';
+    };
+    // 반납까지 남은 일수: "언제 반납 해?" 수식 결과 (예: "7 일전", "D-DAY", "연체 1일째"), 대출 중인 책에만 표시
+    const dueProp = R.due || '언제 반납 해?';
+    const dueOf = (pg) => {
+      const p = pg.properties[dueProp];
+      if (!p || p.type !== 'formula') return '';
+      const f = p.formula;
+      return String((f.type === 'string' ? f.string : f.type === 'number' ? f.number : '') ?? '').trim();
+    };
+    const dueUrgent = (t) => {
+      if (/D-?DAY|연체/i.test(t)) return 1;
+      const m = /(\d+)\s*일\s*전/.exec(t);
+      return m && Number(m[1]) <= 2 ? 1 : 0;
+    };
     const out = [];
     const seen = new Set();
     for (const loan of loans.filter((x) => !x.archived)) {
+      const onLoan = loanValues.includes(statusOf(loan));
+      const due = onLoan ? dueOf(loan) : '';
       const rel = loan.properties[R.relation];
       const ids = rel && rel.type === 'relation' ? rel.relation.map((x) => x.id) : [];
       if (!ids.length) {
-        out.push({ t: titleOf(loan) || '(제목 없음)', u: safeUrl(loan.url), c: '', s: '', p: 0, d: '', r: 0, k: [] });
+        out.push({ t: titleOf(loan) || '(제목 없음)', u: safeUrl(loan.url), c: '', s: '', p: 0, d: '', r: 0, k: [], x: due, xr: dueUrgent(due) });
         continue;
       }
       for (const bid of ids) {
@@ -211,7 +234,11 @@ async function fetchReading(w) {
         seen.add(bid);
         const bp = await notion(`/pages/${bid}`);
         await loadCatNames([bp], w);
-        out.push(toBook(bp, w));
+        const book = toBook(bp, w);
+        if (onLoan) book.u = safeUrl(loan.url);
+        book.x = due;
+        book.xr = dueUrgent(due);
+        out.push(book);
         await sleep(350);
       }
     }
@@ -264,7 +291,8 @@ function sampleBooks() {
 
 function sampleReading() {
   const all = sampleBooks();
-  return [all[3], all[10], all[40]].map((b) => ({ ...b, d: '' }));
+  const dues = [['7 일전', 0], ['2 일전', 1], ['연체 1일째', 1]];
+  return [all[3], all[10], all[40]].map((b, i) => ({ ...b, d: '', x: dues[i][0], xr: dues[i][1] }));
 }
 
 // ---------- HTML 만들기 ----------
