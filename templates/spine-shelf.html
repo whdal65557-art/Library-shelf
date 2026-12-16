@@ -37,7 +37,7 @@
   .chip:hover { border-color:#bbb; }
   .chip[aria-pressed="true"] { background:#f1f1f1; color:var(--ink); border-color:var(--ink); font-weight:700; }
   #shelf { transition:opacity .15s; }
-  .scroller { overflow-x:auto; overflow-y:hidden; padding-top:50px;
+  .scroller { overflow-x:auto; overflow-y:hidden; padding-top:62px;
     padding-bottom:8px; scrollbar-width:thin; cursor:grab; user-select:none; -webkit-user-select:none; }
   .scroller.dragging { cursor:grabbing; }
   #reading { margin-bottom:18px; }
@@ -59,7 +59,7 @@
   .ghead small { font-size:12px; font-weight:600; color:var(--muted); margin-left:6px; }
   .group:first-child .ghead { margin-top:4px; }
   .loading { color:var(--muted); font-size:12px; padding:70px 0 20px; border-bottom:12px solid #a77a4a; }
-  .row { display:flex; align-items:flex-end; gap:1px; min-height:192px; padding:0 2px 12px;
+  .row { display:flex; align-items:flex-end; gap:1px; min-height:230px; padding:0 2px 12px;
     width:max-content; min-width:100%; box-shadow:0 6px 8px -3px rgba(0,0,0,.3);
     background:linear-gradient(#a77a4a,#a77a4a) left bottom 6px / 100% 6px no-repeat,
       linear-gradient(#7d5731,#7d5731) left bottom / 100% 6px no-repeat; }
@@ -89,6 +89,9 @@
   .tip[hidden] { display:none; }
   .tip.gold { border-color:#E8B21A; box-shadow:0 6px 24px rgba(190,132,20,.3); }
   .tip img { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; background:#f1f1f1; border-radius:4px; margin-bottom:8px; }
+  .tip .imgs { display:flex; gap:8px; align-items:flex-start; margin-bottom:8px; }
+  .tip .imgs img { margin:0; aspect-ratio:auto; object-fit:fill; flex:none; }
+  .tip .imgs img.cvr { object-fit:cover; }
   .tip .tt { font-weight:700; font-size:13px; word-break:keep-all; }
   .tip .sub { color:var(--muted); }
 </style>
@@ -144,6 +147,9 @@
   var token = 0;
   var activeEl = null;
   var cache = {};
+  var dims = {};
+  var narrowMQ = window.matchMedia ? window.matchMedia('(max-width:640px)') : { matches: false };
+  function scaleNow() { return narrowMQ.matches ? 1.4 : 1.25; }
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function widthFor(b) { return b.p ? clamp(Math.round(10 + b.p / 28), 12, 46) : 20; }
@@ -159,7 +165,7 @@
         var img = new Image(), done = false;
         function fin(v) {
           if (done) return;
-          done = true; running--; job.resolve(v); pump();
+          done = true; running--; if (v) dims[job.url] = v; job.resolve(v); pump();
         }
         img.onload = function () { fin(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null); };
         img.onerror = function () { fin(null); };
@@ -195,6 +201,13 @@
       a.draggable = false;
       a.setAttribute('aria-label', b.t);
       if (b.u) { a.href = b.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      a.addEventListener('mouseenter', function () { if (!touchMode) showTip(a, b); });
+      a.addEventListener('mouseleave', function () { if (!touchMode) hideTip(); });
+      a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
+      a.addEventListener('blur', hideTip);
+      a.addEventListener('click', function (e) {
+        if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b); }
+      });
       function plain() {
         var d = document.createElement('div');
         d.className = 'cv plain';
@@ -357,9 +370,11 @@
         var rowEl = document.createElement('div');
         rowEl.className = 'row';
         g.items.forEach(function (b, i) {
-          var w = widthFor(b), size = sizes[i], hh = BASE;
+          var S = scaleNow(), w = widthFor(b), size = sizes[i], hh = BASE;
           if (size && !UNIFORM) hh = clamp(Math.round(size.h * k), 110, 240);
-          if (size) w = clamp(Math.round(size.w * hh / size.h), 8, 120);
+          hh = Math.round(hh * S);
+          w = Math.round(w * S);
+          if (size) w = clamp(Math.round(size.w * hh / size.h), 10, 150);
           rowEl.appendChild(bookEl({ b: b, w: w, h: hh, img: !!size }));
         });
         sc.appendChild(rowEl);
@@ -391,7 +406,7 @@
     }
     if (b.r === 5) {
       var cr = document.createElement('span');
-      var cw = clamp(it.w + 6, 24, 40);
+      var cw = clamp(it.w + 6, 28, 48);
       cr.className = 'crown';
       cr.style.width = cw + 'px';
       cr.style.height = Math.round(cw * 71 / 85) + 'px';
@@ -414,12 +429,35 @@
     el.classList.add('active');
     tip.textContent = '';
     tip.classList.toggle('gold', b.r === 5);
-    if (b.c) {
-      var img = document.createElement('img');
-      img.alt = '';
-      img.onerror = function () { img.remove(); };
-      img.src = b.c;
-      tip.appendChild(img);
+    var sd = b.s && dims[b.s];
+    var TH = 225;
+    if (sd) {
+      // 책등을 크게 + 표지를 나란히
+      var sw = clamp(Math.round(TH * sd.w / sd.h), 14, 120);
+      var imgs = document.createElement('div');
+      imgs.className = 'imgs';
+      var si = document.createElement('img');
+      si.alt = ''; si.style.width = sw + 'px'; si.style.height = TH + 'px'; si.src = b.s;
+      si.onerror = function () { si.remove(); };
+      imgs.appendChild(si);
+      if (b.c) {
+        var ci = document.createElement('img');
+        ci.className = 'cvr';
+        ci.alt = ''; ci.style.width = '150px'; ci.style.height = TH + 'px'; ci.src = b.c;
+        ci.onerror = function () { ci.remove(); };
+        imgs.appendChild(ci);
+      }
+      tip.appendChild(imgs);
+      tip.style.width = Math.max(176, sw + (b.c ? 150 + 8 : 0) + 18) + 'px';
+    } else {
+      tip.style.width = '';
+      if (b.c) {
+        var img = document.createElement('img');
+        img.alt = '';
+        img.onerror = function () { img.remove(); };
+        img.src = b.c;
+        tip.appendChild(img);
+      }
     }
     var t = document.createElement('div');
     t.className = 'tt';
@@ -450,7 +488,7 @@
     tip.hidden = true;
   }
   document.addEventListener('click', function (e) {
-    if (touchMode && !(e.target.closest && e.target.closest('.book'))) hideTip();
+    if (touchMode && !(e.target.closest && e.target.closest('.book, .rcard'))) hideTip();
   });
 
   // ----- 통계 -----
@@ -568,6 +606,7 @@
     render();
   }
   drawReading();
+  try { narrowMQ.addEventListener('change', function () { if (years.length) render(); }); } catch (e) {}
 })();
 </script>
 </body>
