@@ -226,6 +226,7 @@ async function fetchReading(w) {
       const rel = loan.properties[R.relation];
       const ids = rel && rel.type === 'relation' ? rel.relation.map((x) => x.id) : [];
       if (!ids.length) {
+        console.log(`  · ${titleOf(loan) || '(제목 없음)'} — 전체 책장 연결 없음 (표지·별점 없이 제목만 표시)`);
         out.push({ t: titleOf(loan) || '(제목 없음)', u: safeUrl(loan.url), c: '', s: '', p: 0, d: '', r: 0, k: [], x: due, xr: dueUrgent(due) });
         continue;
       }
@@ -235,6 +236,7 @@ async function fetchReading(w) {
         const bp = await notion(`/pages/${bid}`);
         await loadCatNames([bp], w);
         const book = toBook(bp, w);
+        console.log(`  · ${book.t} — 전체 책장 연결됨, 표지 ${book.c ? '있음' : '없음'}, 별점 ${book.r || '없음'}`);
         if (onLoan) book.u = safeUrl(loan.url);
         book.x = due;
         book.xr = dueUrgent(due);
