@@ -17,7 +17,7 @@
       },
       "heightMode": "natural",
       "baseHeight": 170,
-      "reading": {
+      "_reading": {
         "databaseId": "1c6edb47440280de8157e7915a0cbb68",
         "filter": { "property": "병렬 독서", "value": "독서 중" },
         "relation": "전체 책장"
