@@ -88,7 +88,8 @@
     padding:8px; box-shadow:0 6px 24px rgba(0,0,0,.14); pointer-events:none; font-size:12px; line-height:1.45; }
   .tip[hidden] { display:none; }
   .tip.touch { pointer-events:auto; }
-  .tip .hint { margin-top:8px; padding-top:7px; border-top:1px solid var(--line); font-weight:700; font-size:12px; text-align:center; }
+  .tip .hint { display:block; margin-top:10px; padding:10px 8px; border-radius:6px; background:var(--ink); color:#fff;
+    font-weight:700; font-size:13px; text-align:center; text-decoration:none; }
   .tip.gold { border-color:#E8B21A; box-shadow:0 6px 24px rgba(190,132,20,.3); }
   .tip img { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; background:#f1f1f1; border-radius:4px; margin-bottom:8px; }
   .tip .imgs { display:flex; gap:8px; align-items:flex-start; margin-bottom:8px; }
@@ -206,7 +207,7 @@
       a.addEventListener('mouseenter', function () { if (!touchMode) showTip(a, b); });
       a.addEventListener('mouseleave', function () { if (!touchMode) hideTip(); });
       a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
-      a.addEventListener('blur', hideTip);
+      a.addEventListener('blur', function () { if (!touchMode) hideTip(); });
       a.addEventListener('click', function (e) {
         if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
       });
@@ -417,7 +418,7 @@
     a.addEventListener('mouseenter', function () { if (!touchMode) showTip(a, b); });
     a.addEventListener('mouseleave', function () { if (!touchMode) hideTip(); });
     a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
-    a.addEventListener('blur', hideTip);
+    a.addEventListener('blur', function () { if (!touchMode) hideTip(); });
     a.addEventListener('click', function (e) {
       if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
     });
@@ -486,9 +487,10 @@
     if (b.k && b.k.length) line(b.k.join(' · '));
     tip.classList.toggle('touch', touchMode);
     if (touchMode && b.u) {
-      var hint = document.createElement('div');
+      var hint = document.createElement('a');
       hint.className = 'hint';
-      hint.textContent = '이 창을 누르면 열려요 ↗';
+      hint.href = b.u; hint.target = '_blank'; hint.rel = 'noopener noreferrer';
+      hint.textContent = '책 페이지로 바로가기 ↗';
       tip.appendChild(hint);
     }
     tip.hidden = false;
@@ -515,13 +517,6 @@
     tipBook = null;
     tip.hidden = true;
   }
-  tip.addEventListener('click', function () {
-    if (touchMode && tipBook && tipBook.u) {
-      var u = tipBook.u;
-      hideTip();
-      window.open(u, '_blank', 'noopener,noreferrer');
-    }
-  });
   document.addEventListener('click', function (e) {
     if (touchMode && !(e.target.closest && e.target.closest('.book, .rcard, .tip'))) hideTip();
   });
