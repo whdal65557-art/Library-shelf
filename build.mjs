@@ -157,11 +157,25 @@ async function loadCatNames(pages, w) {
     }
   }
 }
+// 진단용: 페이지가 가진 속성 이름·유형·값 미리보기를 한 줄로
+function describeProps(pg) {
+  return Object.entries(pg.properties)
+    .map(([name, p]) => {
+      let v = '';
+      if (p.type === 'files') v = (p.files[0] && (p.files[0].external?.url || p.files[0].file?.url)) || '';
+      else if (p.type === 'url') v = p.url || '';
+      else if (p.type === 'rich_text') v = plain(p.rich_text);
+      return `${name}[${p.type}]${v ? '=' + String(v).slice(0, 50) : ''}`;
+    })
+    .join(' / ');
+}
+let diagDone = false;
 function toBook(pg, w) {
   const P = w.properties;
   const pr = pg.properties;
   const rel = pr[P.category];
-  const cover = urlProp(pr[P.cover]);
+  let cover = urlProp(pr[P.cover]);
+  if (!cover && pg.cover) cover = safeUrl(pg.cover.type === 'external' ? pg.cover.external.url : pg.cover.file?.url);
   let spine = urlProp(pr[P.spine]);
   if (!spine && w.deriveSpine === 'aladin') spine = aladinSpineFromCover(cover);
   return {
@@ -236,6 +250,11 @@ async function fetchReading(w) {
         const bp = await notion(`/pages/${bid}`);
         await loadCatNames([bp], w);
         const book = toBook(bp, w);
+        if (!diagDone) {
+          diagDone = true;
+          console.log(`  [진단] 연결된 "${book.t}" 페이지의 속성: ${describeProps(bp)}`);
+          console.log(`  [진단] 페이지 표지(cover): ${bp.cover ? bp.cover.type : '없음'}`);
+        }
         console.log(`  · ${book.t} — 전체 책장 연결됨, 표지 ${book.c ? '있음' : '없음'}, 별점 ${book.r || '없음'}`);
         if (onLoan) book.u = safeUrl(loan.url);
         book.x = due;
