@@ -87,6 +87,8 @@
   .tip { position:fixed; z-index:10; width:176px; background:#fff; border:1px solid var(--line); border-radius:8px;
     padding:8px; box-shadow:0 6px 24px rgba(0,0,0,.14); pointer-events:none; font-size:12px; line-height:1.45; }
   .tip[hidden] { display:none; }
+  .tip.touch { pointer-events:auto; }
+  .tip .hint { margin-top:8px; padding-top:7px; border-top:1px solid var(--line); font-weight:700; font-size:12px; text-align:center; }
   .tip.gold { border-color:#E8B21A; box-shadow:0 6px 24px rgba(190,132,20,.3); }
   .tip img { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; background:#f1f1f1; border-radius:4px; margin-bottom:8px; }
   .tip .imgs { display:flex; gap:8px; align-items:flex-start; margin-bottom:8px; }
@@ -206,7 +208,7 @@
       a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
       a.addEventListener('blur', hideTip);
       a.addEventListener('click', function (e) {
-        if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b); }
+        if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
       });
       function plain() {
         var d = document.createElement('div');
@@ -417,13 +419,23 @@
     a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
     a.addEventListener('blur', hideTip);
     a.addEventListener('click', function (e) {
-      if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b); }
+      if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
     });
     return a;
   }
 
   // ----- 말풍선 -----
-  function showTip(el, b) {
+  var tipBook = null;
+  var vis = null; // 지금 화면에 실제로 보이는 위젯 영역 (노션 임베드 안에서 스크롤된 만큼)
+  try {
+    var io = new IntersectionObserver(function (es) {
+      var e = es[es.length - 1];
+      vis = e.isIntersecting ? { top: e.intersectionRect.top, bottom: e.intersectionRect.bottom } : null;
+    }, { threshold: (function () { var a = []; for (var i = 0; i <= 50; i++) a.push(i / 50); return a; })() });
+    io.observe(document.querySelector('.wrap'));
+  } catch (e) {}
+  function showTip(el, b, tapY) {
+    tipBook = b;
     if (activeEl && activeEl !== el) activeEl.classList.remove('active');
     activeEl = el;
     el.classList.add('active');
@@ -472,6 +484,13 @@
     if (b.d) line('읽은 날 ' + b.d);
     if (b.r) line(new Array(b.r + 1).join('⭐'));
     if (b.k && b.k.length) line(b.k.join(' · '));
+    tip.classList.toggle('touch', touchMode);
+    if (touchMode && b.u) {
+      var hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = '이 창을 누르면 열려요 ↗';
+      tip.appendChild(hint);
+    }
     tip.hidden = false;
     var r = el.getBoundingClientRect();
     var tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -479,16 +498,32 @@
     var left = clamp(r.left + r.width / 2 - tw / 2, 8, Math.max(8, vw - tw - 8));
     var top = r.top - th - 10;
     if (top < 8) top = Math.min(r.bottom + 10, Math.max(8, vh - th - 8));
+    if (touchMode && typeof tapY === 'number') {
+      // 모바일: 누른 위치 근처에, 지금 화면에 보이는 영역 안으로
+      var vt = vis ? Math.max(0, vis.top) : 0;
+      var vb = vis ? Math.min(vh, vis.bottom) : vh;
+      top = tapY - th / 2;
+      top = Math.min(top, vb - th - 8);
+      top = Math.max(top, vt + 8);
+    }
     tip.style.left = left + 'px';
     tip.style.top = top + 'px';
   }
   function hideTip() {
     if (activeEl) activeEl.classList.remove('active');
     activeEl = null;
+    tipBook = null;
     tip.hidden = true;
   }
+  tip.addEventListener('click', function () {
+    if (touchMode && tipBook && tipBook.u) {
+      var u = tipBook.u;
+      hideTip();
+      window.open(u, '_blank', 'noopener,noreferrer');
+    }
+  });
   document.addEventListener('click', function (e) {
-    if (touchMode && !(e.target.closest && e.target.closest('.book, .rcard'))) hideTip();
+    if (touchMode && !(e.target.closest && e.target.closest('.book, .rcard, .tip'))) hideTip();
   });
 
   // ----- 통계 -----
