@@ -234,7 +234,16 @@ async function fetchReading(w) {
     };
     const out = [];
     const seen = new Set();
+    const hideStatuses = R.hideStatuses || [];
+    const fp = loans.length ? loans[0].properties[R.filter.property] : null;
+    const fval = (pg) => { const q = pg.properties[R.filter.property]; return q ? (q.select && q.select.name) || (q.status && q.status.name) || '' : ''; };
+    console.log(`  [읽는 책 조건] ${R.filter.property} = "${R.filter.value}" 인 "빌린 책" 행 ${loans.length}개`);
     for (const loan of loans.filter((x) => !x.archived)) {
+      console.log(`  [행] ${titleOf(loan) || '(제목 없음)'} — ${loanProp} ${statusOf(loan) || '없음'}, ${R.filter.property} ${fval(loan) || '없음'}, 마지막 수정 ${loan.last_edited_time}, 주소 끝 ${String(loan.url).slice(-8)}`);
+      if (hideStatuses.includes(statusOf(loan))) {
+        console.log(`    → 상태가 "${statusOf(loan)}"라서 지금 읽는 책에서 제외 (hideStatuses)`);
+        continue;
+      }
       const onLoan = loanValues.includes(statusOf(loan));
       const due = onLoan ? dueOf(loan) : '';
       const rel = loan.properties[R.relation];
