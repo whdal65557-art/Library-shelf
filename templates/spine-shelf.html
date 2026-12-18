@@ -53,10 +53,13 @@
     box-shadow:0 6px 16px rgba(0,0,0,.2); -webkit-user-drag:none; }
   .rslide .cv.plain { display:flex; align-items:center; justify-content:center; padding:12px; text-align:center;
     font-weight:700; font-size:16px; word-break:keep-all; color:#222; }
-  .rinfo { text-align:center; min-height:58px; padding:0 8px; margin-top:-14px; }
+  .rinfo { text-align:center; min-height:92px; padding:0 8px; margin-top:-14px; }
   .rinfo .due { font-size:13px; font-weight:800; color:#2f5fd0; }
   .rinfo .due.red { color:#d93025; }
   .rinfo .rt { margin-top:3px; font-size:16px; font-weight:800; letter-spacing:-.02em; word-break:keep-all; line-height:1.35; }
+  .rinfo .rec { display:inline-block; margin-top:8px; padding:5px 14px; border:1px solid var(--line); border-radius:999px;
+    background:#fff; color:var(--ink); font-size:13px; font-weight:700; text-decoration:none; }
+  .rinfo .rec:hover { border-color:#999; }
   .rdots { display:flex; justify-content:center; gap:7px; padding:8px 0 2px; }
   .rdots:empty { display:none; }
   .rdot { width:7px; height:7px; padding:0; border:0; border-radius:50%; background:#d5d5d5; cursor:pointer; }
@@ -198,6 +201,11 @@
   }
 
   // ----- 지금 읽는 책 (위쪽 고정 선반) -----
+  var TRACKER = (cfg.trackerUrl || 'https://reading-tracker.whdal65557.workers.dev/').replace(/\/?$/, '/');
+  function pageId(u) {
+    var m = /([0-9a-f]{32})\/?$/i.exec(String(u || '').split(/[?#]/)[0]);
+    return m ? m[1].toLowerCase() : '';
+  }
   var readingEl = document.getElementById('reading');
   var reading = payload.reading || [];
   function drawReading() {
@@ -243,6 +251,17 @@
       t.className = 'rt';
       t.textContent = b.t;
       info.appendChild(t);
+      var pid = pageId(b.u);
+      if (pid) {
+        var rw = document.createElement('div');
+        var rb = document.createElement('a');
+        rb.className = 'rec';
+        rb.href = TRACKER + '?page=' + pid;
+        rb.target = '_blank'; rb.rel = 'noopener noreferrer';
+        rb.textContent = '✎ 기록';
+        rw.appendChild(rb);
+        info.appendChild(rw);
+      }
     }
     function nearest() {
       var c = car.scrollLeft + car.clientWidth / 2, best = 0, bd = 1e9;
