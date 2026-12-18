@@ -41,18 +41,32 @@
     padding-bottom:8px; scrollbar-width:thin; cursor:grab; user-select:none; -webkit-user-select:none; }
   .scroller.dragging { cursor:grabbing; }
   #reading { margin-bottom:18px; }
-  .rcards { display:flex; flex-wrap:wrap; gap:18px 16px; padding:14px 2px 4px; }
-  .rcard { display:block; width:150px; color:inherit; text-decoration:none; }
-  .rcard .cv { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:3px;
-    box-shadow:0 4px 10px rgba(0,0,0,.18); background:#f1f1f1; transition:transform .12s; }
-  .rcard:hover .cv { transform:translateY(-4px); }
-  .rcard .cv.plain { display:flex; align-items:center; justify-content:center; padding:10px; text-align:center;
-    font-weight:700; font-size:14px; word-break:keep-all; color:#222; }
-  .rcard .due { margin-top:9px; font-size:13px; font-weight:800; }
-  .rcard .due.red { color:#d93025; }
-  .rcard .rt { margin-top:3px; font-size:12px; line-height:1.4; color:var(--muted); word-break:keep-all;
-    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-  @media (max-width:640px) { .rcard { width:calc(50% - 8px); } }
+  .rwrap { position:relative; --cw:200px; --gap:16px; }
+  .rcar { position:relative; display:flex; gap:var(--gap); align-items:flex-end; overflow-x:auto; overflow-y:hidden;
+    padding:14px 0 24px; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; cursor:grab; }
+  .rcar::-webkit-scrollbar { display:none; }
+  .rcar::before, .rcar::after { content:''; flex:none; width:calc((100% - var(--cw)) / 2 - var(--gap)); }
+  .rslide { flex:none; width:var(--cw); scroll-snap-align:center; display:block; color:inherit; text-decoration:none;
+    transform:scale(.82); opacity:.55; transition:transform .25s, opacity .25s; transform-origin:center bottom; user-select:none; -webkit-user-select:none; }
+  .rslide.on { transform:none; opacity:1; }
+  .rslide .cv { display:block; width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:3px; background:#f1f1f1;
+    box-shadow:0 6px 16px rgba(0,0,0,.2); -webkit-user-drag:none; }
+  .rslide .cv.plain { display:flex; align-items:center; justify-content:center; padding:12px; text-align:center;
+    font-weight:700; font-size:16px; word-break:keep-all; color:#222; }
+  .rinfo { text-align:center; min-height:58px; padding:0 8px; margin-top:-14px; }
+  .rinfo .due { font-size:13px; font-weight:800; color:#2f5fd0; }
+  .rinfo .due.red { color:#d93025; }
+  .rinfo .rt { margin-top:3px; font-size:16px; font-weight:800; letter-spacing:-.02em; word-break:keep-all; line-height:1.35; }
+  .rdots { display:flex; justify-content:center; gap:7px; padding:8px 0 2px; }
+  .rdots:empty { display:none; }
+  .rdot { width:7px; height:7px; padding:0; border:0; border-radius:50%; background:#d5d5d5; cursor:pointer; }
+  .rdot.on { background:var(--ink); }
+  .rarrow { position:absolute; top:calc(14px + var(--cw) * 1.5 / 2 - 18px); width:36px; height:36px; border-radius:50%;
+    border:1px solid var(--line); background:rgba(255,255,255,.92); font:inherit; font-size:18px; line-height:1; cursor:pointer; z-index:2; }
+  .rarrow.l { left:4px; } .rarrow.r { right:4px; }
+  .rarrow:hover { border-color:#999; }
+  @media (hover:none) { .rarrow { display:none; } }
+  @media (max-width:640px) { .rwrap { --cw:min(210px, 58vw); } }
   .group { margin-top:6px; }
   .group:first-child { margin-top:0; }
   .ghead { font-size:15px; font-weight:800; letter-spacing:-.02em; margin:14px 0 -6px; }
@@ -196,21 +210,55 @@
     sm.textContent = reading.length + '권';
     h.appendChild(sm);
     readingEl.appendChild(h);
+
     var wrap = document.createElement('div');
-    wrap.className = 'rcards';
-    reading.forEach(function (b) {
+    wrap.className = 'rwrap';
+    var car = document.createElement('div');
+    car.className = 'rcar';
+    var info = document.createElement('div');
+    info.className = 'rinfo';
+    var dotsEl = document.createElement('div');
+    dotsEl.className = 'rdots';
+    var slides = [], dotBtns = [], cur = -1, ticking = false;
+
+    function goTo(i) {
+      i = clamp(i, 0, slides.length - 1);
+      var el = slides[i];
+      car.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - car.clientWidth / 2, behavior: 'smooth' });
+    }
+    function setActive(i) {
+      if (i === cur) return;
+      cur = i;
+      slides.forEach(function (el, k) { el.classList.toggle('on', k === i); });
+      dotBtns.forEach(function (d, k) { d.classList.toggle('on', k === i); });
+      var b = reading[i];
+      info.textContent = '';
+      if (b.x) {
+        var du = document.createElement('div');
+        du.className = 'due' + (b.xr ? ' red' : '');
+        du.textContent = b.x;
+        info.appendChild(du);
+      }
+      var t = document.createElement('div');
+      t.className = 'rt';
+      t.textContent = b.t;
+      info.appendChild(t);
+    }
+    function nearest() {
+      var c = car.scrollLeft + car.clientWidth / 2, best = 0, bd = 1e9;
+      slides.forEach(function (el, k) {
+        var d = Math.abs(el.offsetLeft + el.offsetWidth / 2 - c);
+        if (d < bd) { bd = d; best = k; }
+      });
+      return best;
+    }
+
+    reading.forEach(function (b, i) {
       var a = document.createElement('a');
-      a.className = 'rcard';
+      a.className = 'rslide';
       a.draggable = false;
       a.setAttribute('aria-label', b.t);
       if (b.u) { a.href = b.u; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
-      a.addEventListener('mouseenter', function () { if (!touchMode) showTip(a, b); });
-      a.addEventListener('mouseleave', function () { if (!touchMode) hideTip(); });
-      a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
-      a.addEventListener('blur', function () { if (!touchMode) hideTip(); });
-      a.addEventListener('click', function (e) {
-        if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
-      });
       function plain() {
         var d = document.createElement('div');
         d.className = 'cv plain';
@@ -221,28 +269,75 @@
       if (b.c) {
         var im = document.createElement('img');
         im.className = 'cv';
-        im.alt = '';
-        im.draggable = false;
+        im.alt = ''; im.draggable = false;
         im.onerror = function () { if (im.parentNode) im.parentNode.replaceChild(plain(), im); };
         im.src = b.c;
         a.appendChild(im);
       } else {
         a.appendChild(plain());
       }
-      if (b.x) {
-        var du = document.createElement('div');
-        du.className = 'due' + (b.xr ? ' red' : '');
-        du.textContent = b.x;
-        a.appendChild(du);
+      // 가운데 책만 바로 이동, 옆 책은 먼저 가운데로 가져옴
+      a.addEventListener('click', function (e) {
+        if (i !== cur) { e.preventDefault(); goTo(i); }
+      });
+      car.appendChild(a);
+      slides.push(a);
+      if (reading.length > 1) {
+        var d = document.createElement('button');
+        d.type = 'button';
+        d.className = 'rdot';
+        d.setAttribute('aria-label', (i + 1) + '번째 책');
+        d.addEventListener('click', function () { goTo(i); });
+        dotsEl.appendChild(d);
+        dotBtns.push(d);
       }
-      var t = document.createElement('div');
-      t.className = 'rt';
-      t.textContent = b.t;
-      a.appendChild(t);
-      wrap.appendChild(a);
     });
+
+    wrap.appendChild(car);
+    if (reading.length > 1) {
+      ['l', 'r'].forEach(function (side) {
+        var ab = document.createElement('button');
+        ab.type = 'button';
+        ab.className = 'rarrow ' + side;
+        ab.textContent = side === 'l' ? '‹' : '›';
+        ab.setAttribute('aria-label', side === 'l' ? '이전 책' : '다음 책');
+        ab.addEventListener('click', function () { goTo(cur + (side === 'l' ? -1 : 1)); });
+        wrap.appendChild(ab);
+      });
+    }
     readingEl.appendChild(wrap);
+    readingEl.appendChild(info);
+    readingEl.appendChild(dotsEl);
     readingEl.hidden = false;
+    setActive(0);
+
+    car.addEventListener('scroll', function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () { ticking = false; setActive(nearest()); });
+    });
+    // PC: 마우스로 끌어서 넘기기
+    var drag = null, moved = false;
+    car.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, left: car.scrollLeft };
+      moved = false;
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (!drag) return;
+      var dx = e.clientX - drag.x;
+      if (!moved && Math.abs(dx) > 5) { moved = true; car.style.scrollSnapType = 'none'; }
+      if (moved) car.scrollLeft = drag.left - dx;
+    });
+    window.addEventListener('mouseup', function () {
+      if (!drag) return;
+      drag = null;
+      if (moved) { car.style.scrollSnapType = ''; goTo(nearest()); }
+    });
+    car.addEventListener('click', function (e) {
+      if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; }
+    }, true);
+    window.addEventListener('resize', function () { if (cur >= 0) goTo(cur); });
   }
 
   // ----- 모바일: 탭 접기 -----
