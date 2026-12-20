@@ -95,15 +95,17 @@
   .book.plain span { writing-mode:vertical-rl; line-height:1; max-height:100%; overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
   .empty { color:var(--muted); padding:40px 0; text-align:center; font-size:14px; }
-  .stats { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 18px; margin-top:14px; }
+  .stats { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:10px 14px; margin-top:16px; }
   .count { font-size:22px; font-weight:800; letter-spacing:-.03em; }
   .count small { font-size:13px; font-weight:600; margin-left:1px; }
-  .meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12px; color:var(--muted); }
-  .meta b { color:var(--ink); font-weight:700; margin-left:4px; }
-  .meta .stat { font:inherit; font-size:12px; color:var(--muted); background:none; border:1px solid transparent;
-    border-radius:6px; padding:2px 6px; cursor:pointer; }
-  .meta .stat:hover { border-color:#ccc; }
-  .meta .stat[aria-pressed="true"] { background:#f1f1f1; border-color:var(--ink); }
+  .meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+  .meta .stat, .meta .pill { font:inherit; font-size:12px; color:var(--muted); background:#fafafa; border:1px solid var(--line);
+    border-radius:999px; padding:6px 13px; min-height:30px; }
+  .meta .stat { cursor:pointer; }
+  .meta .stat:hover { border-color:#999; }
+  .meta .stat[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:#d4d4d4; }
+  .meta b { color:var(--ink); font-weight:700; margin-left:8px; padding-left:8px; border-left:1px solid var(--line); }
+  .meta .stat[aria-pressed="true"] b { color:#fff; border-left-color:#666; }
   .empty button { font:inherit; font-size:12px; margin-left:6px; padding:3px 10px; border:1px solid var(--line);
     border-radius:6px; background:#fff; color:var(--ink); cursor:pointer; }
   .tip { position:fixed; z-index:10; width:176px; background:#fff; border:1px solid var(--line); border-radius:8px;
@@ -714,6 +716,8 @@
         el.className = 'stat';
         el.setAttribute('aria-pressed', String(!!opts.active));
         el.addEventListener('click', opts.onClick);
+      } else {
+        el.className = 'pill';
       }
       el.appendChild(document.createTextNode(label));
       var b = document.createElement('b');
