@@ -60,6 +60,11 @@
   .rinfo .rec { display:inline-block; margin-top:8px; padding:5px 14px; border:1px solid var(--line); border-radius:999px;
     background:#fff; color:var(--ink); font-size:13px; font-weight:700; text-decoration:none; }
   .rinfo .rec:hover { border-color:#999; }
+  .rinfo .rprog { max-width:220px; margin:9px auto 0; }
+  .rinfo .rbar { height:5px; border-radius:3px; background:#e8e8e8; overflow:hidden; }
+  .rinfo .rbar i { display:block; height:100%; border-radius:3px; background:#30a14e; }
+  .rinfo .rprog span { display:block; margin-top:4px; font-size:12px; font-weight:700; color:var(--muted); }
+  #reading.hasprog .rinfo { min-height:122px; }
   .rdots { display:flex; justify-content:center; gap:7px; padding:8px 0 2px; }
   .rdots:empty { display:none; }
   .rdot { width:7px; height:7px; padding:0; border:0; border-radius:50%; background:#d5d5d5; cursor:pointer; }
@@ -228,6 +233,8 @@
     var dotsEl = document.createElement('div');
     dotsEl.className = 'rdots';
     var slides = [], dotBtns = [], cur = -1, ticking = false;
+    var prog = {}; // 읽은 양 (빌린 책 id -> '87/378'), 트래커에서 받아와요
+    function progOf(b) { return (b.i && prog[b.i]) || b.g || ''; }
 
     function goTo(i) {
       i = clamp(i, 0, slides.length - 1);
@@ -239,6 +246,9 @@
       cur = i;
       slides.forEach(function (el, k) { el.classList.toggle('on', k === i); });
       dotBtns.forEach(function (d, k) { d.classList.toggle('on', k === i); });
+      drawInfo(i);
+    }
+    function drawInfo(i) {
       var b = reading[i];
       info.textContent = '';
       if (b.x) {
@@ -251,6 +261,27 @@
       t.className = 'rt';
       t.textContent = b.t;
       info.appendChild(t);
+      var pm = /^(\d{1,5})\/(\d{1,5})$/.exec(progOf(b));
+      if (pm && Number(pm[2]) > 0) {
+        var pn = Number(pm[1]), pd = Number(pm[2]);
+        var pc = pn >= pd ? 100 : Math.floor(pn / pd * 100);
+        var pw = document.createElement('div');
+        pw.className = 'rprog';
+        var bar = document.createElement('div');
+        bar.className = 'rbar';
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+        bar.setAttribute('aria-valuenow', String(pc));
+        var fill = document.createElement('i');
+        fill.style.width = pc + '%';
+        bar.appendChild(fill);
+        var pt = document.createElement('span');
+        pt.textContent = pn + '/' + pd + ' · ' + pc + '%';
+        pw.appendChild(bar);
+        pw.appendChild(pt);
+        info.appendChild(pw);
+      }
       var pid = pageId(b.u);
       if (pid) {
         var rw = document.createElement('div');
@@ -329,6 +360,25 @@
     readingEl.appendChild(dotsEl);
     readingEl.hidden = false;
     setActive(0);
+
+    // 읽은 양: 열릴 때 트래커에서 받아와요 (실패해도 책장은 그대로)
+    function markProg() { readingEl.classList.toggle('hasprog', reading.some(function (b) { return progOf(b); })); }
+    markProg();
+    var ids = reading.map(function (b) { return b.i; }).filter(Boolean);
+    if (ids.length && window.fetch) {
+      var ctl = window.AbortController ? new AbortController() : null;
+      var to = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+      fetch(TRACKER + 'pub/progress?ids=' + ids.join(','), { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          clearTimeout(to);
+          if (!j || !j.p) return;
+          Object.keys(j.p).forEach(function (k) { if (/^\d{1,5}\/\d{1,5}$/.test(String(j.p[k]))) prog[k] = String(j.p[k]); });
+          markProg();
+          if (cur >= 0) drawInfo(cur);
+        })
+        .catch(function () { clearTimeout(to); });
+    }
 
     car.addEventListener('scroll', function () {
       if (ticking) return;
