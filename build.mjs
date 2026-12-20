@@ -232,6 +232,7 @@ async function fetchReading(w) {
       const m = /(\d+)\s*일\s*전/.exec(t);
       return m && Number(m[1]) <= 2 ? 1 : 0;
     };
+    const loanId = (pg) => String(pg.id).replace(/-/g, ''); // 트래커가 읽은 양을 찾을 때 쓰는 "빌린 책" 행 id
     const out = [];
     const seen = new Set();
     const hideStatuses = R.hideStatuses || [];
@@ -250,7 +251,7 @@ async function fetchReading(w) {
       const ids = rel && rel.type === 'relation' ? rel.relation.map((x) => x.id) : [];
       if (!ids.length) {
         console.log(`  · ${titleOf(loan) || '(제목 없음)'} — 전체 책장 연결 없음 (표지·별점 없이 제목만 표시)`);
-        out.push({ t: titleOf(loan) || '(제목 없음)', u: safeUrl(loan.url), c: '', s: '', p: 0, d: '', r: 0, k: [], x: due, xr: dueUrgent(due) });
+        out.push({ t: titleOf(loan) || '(제목 없음)', u: safeUrl(loan.url), c: '', s: '', p: 0, d: '', r: 0, k: [], x: due, xr: dueUrgent(due), i: loanId(loan) });
         continue;
       }
       for (const bid of ids) {
@@ -268,6 +269,7 @@ async function fetchReading(w) {
         if (onLoan) book.u = safeUrl(loan.url);
         book.x = due;
         book.xr = dueUrgent(due);
+        book.i = loanId(loan);
         out.push(book);
         await sleep(350);
       }
@@ -322,7 +324,8 @@ function sampleBooks() {
 function sampleReading() {
   const all = sampleBooks();
   const dues = [['7 일전', 0], ['2 일전', 1], ['연체 1일째', 1]];
-  return [all[3], all[10], all[40]].map((b, i) => ({ ...b, d: '', x: dues[i][0], xr: dues[i][1] }));
+  const prog = ['87/378', '', '4/15']; // 미리보기용 가상 읽은 양
+  return [all[3], all[10], all[40]].map((b, i) => ({ ...b, d: '', x: dues[i][0], xr: dues[i][1], g: prog[i] }));
 }
 
 // ---------- HTML 만들기 ----------
