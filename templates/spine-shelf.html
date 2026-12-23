@@ -159,13 +159,19 @@
   var touchMode = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
   document.getElementById('title').textContent = cfg.title;
 
-  var byYear = {};
-  books.forEach(function (b) {
-    var y = b.d ? b.d.slice(0, 4) : NO_DATE;
-    (byYear[y] = byYear[y] || []).push(b);
-  });
-  var years = Object.keys(byYear).filter(function (y) { return y !== NO_DATE; }).sort().reverse();
-  if (byYear[NO_DATE]) years.push(NO_DATE);
+  var byYear = {}, years = [];
+  function indexBooks() {
+    byYear = {};
+    books.forEach(function (b) {
+      var y = b.d ? b.d.slice(0, 4) : NO_DATE;
+      (byYear[y] = byYear[y] || []).push(b);
+    });
+    years = Object.keys(byYear).filter(function (y) { return y !== NO_DATE; }).sort().reverse();
+    if (byYear[NO_DATE]) years.push(NO_DATE);
+  }
+  indexBooks();
+  var bakedK = {};
+  books.forEach(function (b) { if (b.u) bakedK[b.u] = b.k || []; });
   var current = years[0];
   var newestFirst = true;
   var currentCat = '';
@@ -460,6 +466,59 @@
         }
         reading = live;
         drawReading(curReadId, true);
+      })
+      .catch(function () { clearTimeout(to); });
+  }
+
+  // ----- 연간 책장 라이브 조회: 열릴 때 트래커에서 읽었음 목록을 받아 달라졌으면 다시 그려요 (실패하면 만들어 둔 책장 그대로) -----
+  function cleanBooks(list) {
+    var out = [];
+    list.slice(0, 3000).forEach(function (b) {
+      if (!b || typeof b.t !== 'string') return;
+      function str(v, n) { return typeof v === 'string' ? v.slice(0, n) : ''; }
+      function web(v) { v = str(v, 600); return /^https?:\/\//i.test(v) ? v : ''; }
+      var p = Number(b.p);
+      var d = str(b.d, 10);
+      var r = Number(b.r);
+      out.push({
+        t: str(b.t, 300) || '(제목 없음)',
+        u: web(b.u),
+        c: web(b.c),
+        s: web(b.s),
+        p: isFinite(p) && p > 0 ? Math.min(Math.round(p), 99999) : 0,
+        d: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '',
+        r: r >= 1 && r <= 5 ? Math.round(r) : 0,
+        k: Array.isArray(b.k) ? b.k.slice(0, 10).map(function (x) { return str(x, 40); }).filter(Boolean) : []
+      });
+    });
+    return out;
+  }
+  function booksSig(list) {
+    return JSON.stringify(list.map(function (b) { return [b.u, b.t, b.c, b.s, b.p, b.d, b.r, (b.k || []).join('|')]; })
+      .sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0; }));
+  }
+  function applyBooks(live) {
+    books = live;
+    indexBooks();
+    if (current !== ALL && years.indexOf(current) < 0) { current = years[0]; resetFilters(); }
+    drawTabs();
+    render();
+  }
+  function fetchLiveBooks() {
+    if (cfg.live === false || !cfg.dbId || !window.fetch) return;
+    var ctl = window.AbortController ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+    fetch(TRACKER + 'pub/books?db=' + encodeURIComponent(cfg.dbId), { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        clearTimeout(to);
+        if (!j || j.ok !== true || !Array.isArray(j.books) || j.truncated) return;
+        var live = cleanBooks(j.books);
+        if (!live.length) return; // 빈 목록은 오류일 수 있어 무시
+        // 트래커가 분야(대분류)를 못 읽는 경우: 만들어 둔 분야를 그대로 사용
+        if (j.noCats) live.forEach(function (b) { b.k = bakedK[b.u] || []; });
+        if (booksSig(live) === booksSig(books)) return;
+        applyBooks(live);
       })
       .catch(function () { clearTimeout(to); });
   }
@@ -858,6 +917,7 @@
   }
   drawReading();
   fetchLiveReading();
+  fetchLiveBooks();
   try { narrowMQ.addEventListener('change', function () { if (years.length) render(); }); } catch (e) {}
 })();
 </script>
