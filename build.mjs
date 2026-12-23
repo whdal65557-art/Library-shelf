@@ -328,6 +328,20 @@ function sampleReading() {
   return [all[3], all[10], all[40]].map((b, i) => ({ ...b, d: '', x: dues[i][0], xr: dues[i][1], g: prog[i] }));
 }
 
+// ---------- 연간 책장 실시간 조회 가능 여부 ----------
+// 트래커(Cloudflare Worker)는 아래 규칙으로 책을 읽어요. config.json이 이 규칙과 다르면 달라 보일 수 있어서 실시간 조회를 끄고 만들어 둔 책장만 보여줘요.
+const LIVE_PROPS = { date: '읽은 날', pages: '페이지', cover: '표지', spine: '책등 이미지', rating: '별점', category: '대분류' };
+function liveBooksOk(w) {
+  if (w.live === false) return { ok: false, why: 'config.json에서 live:false' };
+  if (SAMPLE) return { ok: false, why: '미리보기' };
+  if (!w.filter || w.filter.property !== '상태' || w.filter.select !== '읽었음') return { ok: false, why: "필터가 '상태 = 읽었음'이 아님" };
+  if (w.deriveSpine !== 'aladin') return { ok: false, why: "deriveSpine이 'aladin'이 아님" };
+  for (const [k, v] of Object.entries(LIVE_PROPS)) {
+    if ((w.properties || {})[k] !== v) return { ok: false, why: `속성 이름 '${k}'가 '${v}'가 아님` };
+  }
+  return { ok: true };
+}
+
 // ---------- HTML 만들기 ----------
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const jsonForHtml = (o) =>
@@ -337,11 +351,13 @@ async function buildWidget(w) {
   const books = SAMPLE ? sampleBooks() : await fetchBooks(w);
   const template = await fs.readFile(path.join(here, 'templates', `${w.layout}.html`), 'utf8');
   const reading = SAMPLE ? sampleReading() : await fetchReading(w);
-  const payload = { config: { title: w.title, heightMode: w.heightMode || 'natural', baseHeight: w.baseHeight || 170, reading: !!w.reading }, books, reading };
+  const live = liveBooksOk(w);
+  const payload = { config: { title: w.title, heightMode: w.heightMode || 'natural', baseHeight: w.baseHeight || 170, reading: !!w.reading, live: live.ok, dbId: live.ok ? String(w.databaseId).replace(/-/g, '').toLowerCase() : '' }, books, reading };
   const html = template.replace('__TITLE__', escHtml(w.title)).replace('__DATA__', () => jsonForHtml(payload));
   const dir = path.join(outDir, w.slug);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'index.html'), html);
+  console.log(`  실시간 조회: ${live.ok ? '켜짐' : '꺼짐 (' + live.why + ')'}`);
   console.log(`✔ ${w.slug}: 책 ${books.length}권 (책등 주소 ${books.filter((b) => b.s).length}권), 지금 읽는 책 ${reading.length}권`);
 }
 
