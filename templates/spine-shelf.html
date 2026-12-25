@@ -65,6 +65,25 @@
   .rinfo .rbar i { display:block; height:100%; border-radius:3px; background:#30a14e; }
   .rinfo .rprog span { display:block; margin-top:4px; font-size:12px; font-weight:700; color:var(--muted); }
   #reading.hasprog .rinfo { min-height:122px; }
+  .rinfo .rbtns { display:flex; justify-content:center; gap:6px; flex-wrap:wrap; }
+  .rinfo button.rec { font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+  .rinfo button.rec.done:hover { border-color:#30a14e; color:#216e39; }
+  .dlg { position:fixed; inset:0; background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
+  .dlg[hidden] { display:none; }
+  .dlg .box { background:#fff; border-radius:12px; padding:18px 16px; width:100%; max-width:340px; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  .dlg h3 { margin:0 0 4px; font-size:16px; word-break:keep-all; line-height:1.35; }
+  .dlg .sub { margin:0 0 10px; font-size:12.5px; color:var(--muted); }
+  .dlg .stars { display:flex; justify-content:center; gap:6px; margin:6px 0 12px; }
+  .dlg .st { -webkit-tap-highlight-color:transparent; font-size:32px; line-height:1; border:0; background:none; color:#d5d5d5; cursor:pointer; padding:2px; }
+  .dlg .st.on { color:#f5a623; }
+  .dlg input { width:100%; box-sizing:border-box; font:inherit; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; }
+  .dlg .err { color:#b42318; font-size:12.5px; min-height:18px; margin:2px 0 8px; }
+  .dlg .dbtns { display:flex; gap:8px; }
+  .dlg .dbtns button { flex:1; font:inherit; font-size:14px; font-weight:700; padding:10px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .dlg .dbtns .go { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .dlg .dbtns button:disabled { opacity:.5; cursor:default; }
+  .toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px;
+    border-radius:999px; font-size:13px; z-index:60; max-width:90%; text-align:center; }
   .rdots { display:flex; justify-content:center; gap:7px; padding:8px 0 2px; }
   .rdots:empty { display:none; }
   .rdot { width:7px; height:7px; padding:0; border:0; border-radius:50%; background:#d5d5d5; cursor:pointer; }
@@ -215,6 +234,7 @@
 
   // ----- 지금 읽는 책 (위쪽 고정 선반) -----
   var TRACKER = (cfg.trackerUrl || 'https://reading-tracker.whdal65557.workers.dev/').replace(/\/?$/, '/');
+  var ACT = cfg.act !== false && !!window.fetch && /^https:\/\//.test(TRACKER);
   function pageId(u) {
     var m = /([0-9a-f]{32})\/?$/i.exec(String(u || '').split(/[?#]/)[0]);
     return m ? m[1].toLowerCase() : '';
@@ -296,14 +316,26 @@
         info.appendChild(pw);
       }
       var pid = pageId(b.u);
-      if (pid) {
+      var canFinish = ACT && /^[0-9a-f]{32}$/.test(b.i || '');
+      if (pid || canFinish) {
         var rw = document.createElement('div');
-        var rb = document.createElement('a');
-        rb.className = 'rec';
-        rb.href = TRACKER + '?page=' + pid;
-        rb.target = '_blank'; rb.rel = 'noopener noreferrer';
-        rb.textContent = '✎ 기록';
-        rw.appendChild(rb);
+        rw.className = 'rbtns';
+        if (pid) {
+          var rb = document.createElement('a');
+          rb.className = 'rec';
+          rb.href = TRACKER + '?page=' + pid;
+          rb.target = '_blank'; rb.rel = 'noopener noreferrer';
+          rb.textContent = '✎ 기록';
+          rw.appendChild(rb);
+        }
+        if (canFinish) {
+          var fb = document.createElement('button');
+          fb.type = 'button';
+          fb.className = 'rec done';
+          fb.textContent = '✓ 읽었음';
+          fb.addEventListener('click', function () { openFinish(b); });
+          rw.appendChild(fb);
+        }
         info.appendChild(rw);
       }
     }
@@ -504,11 +536,11 @@
     drawTabs();
     render();
   }
-  function fetchLiveBooks() {
+  function fetchLiveBooks(fresh) {
     if (cfg.live === false || !cfg.dbId || !window.fetch) return;
     var ctl = window.AbortController ? new AbortController() : null;
     var to = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
-    fetch(TRACKER + 'pub/books?db=' + encodeURIComponent(cfg.dbId), { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+    fetch(TRACKER + 'pub/books?db=' + encodeURIComponent(cfg.dbId), { credentials: 'omit', cache: fresh ? 'no-store' : 'default', signal: ctl ? ctl.signal : undefined })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         clearTimeout(to);
@@ -521,6 +553,132 @@
         applyBooks(live);
       })
       .catch(function () { clearTimeout(to); });
+  }
+
+  // ----- 선반에서 바로 "읽었음" 처리 (트래커 비밀번호 필요, 비밀번호는 저장하지 않고 12시간짜리 선반 전용 토큰만 보관) -----
+  var tok = null;
+  try {
+    var tj = JSON.parse(localStorage.getItem('shelfTok') || 'null');
+    if (tj && typeof tj.t === 'string' && tj.e > Date.now() + 60000) tok = tj;
+  } catch (e) {}
+  function saveTok(t) {
+    tok = t;
+    try { if (t) localStorage.setItem('shelfTok', JSON.stringify(t)); else localStorage.removeItem('shelfTok'); } catch (e) {}
+  }
+  function shelfApi(path, method, body) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctl) ctl.abort(); }, 20000);
+    var h = { 'Content-Type': 'application/json' };
+    if (tok) h.Authorization = 'Bearer ' + tok.t;
+    return fetch(TRACKER + 'shelf/' + path, {
+      method: method, credentials: 'omit', cache: 'no-store', headers: h,
+      body: body ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      clearTimeout(to);
+      return r.json().catch(function () { return {}; }).then(function (j) { return { s: r.status, j: j }; });
+    }, function () { clearTimeout(to); return { s: 0, j: {} }; });
+  }
+  function toast(msg) {
+    var old = document.querySelector('.toast');
+    if (old) old.remove();
+    var t = document.createElement('div');
+    t.className = 'toast';
+    t.setAttribute('role', 'status');
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 4500);
+  }
+  function openFinish(b) {
+    hideTip();
+    var stars = 0, busy = false;
+    var dlg = document.createElement('div');
+    dlg.className = 'dlg';
+    var box = document.createElement('div');
+    box.className = 'box';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    var h3 = document.createElement('h3');
+    h3.textContent = '‘' + b.t + '’ 읽었음 처리';
+    var sub = document.createElement('p');
+    sub.className = 'sub';
+    sub.textContent = '별점을 고르면 전체 책장에 읽은 날(오늘)과 함께 기록돼요.';
+    var starRow = document.createElement('div');
+    starRow.className = 'stars';
+    var sbtn = [];
+    function paint() { sbtn.forEach(function (x, k) { x.classList.toggle('on', k < stars); x.setAttribute('aria-pressed', String(k + 1 === stars)); }); }
+    for (var n = 1; n <= 5; n++) (function (n) {
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'st';
+      x.textContent = '★';
+      x.setAttribute('aria-label', '별 ' + n + '개');
+      x.addEventListener('click', function () { stars = n; paint(); err.textContent = ''; });
+      sbtn.push(x);
+      starRow.appendChild(x);
+    })(n);
+    var pw = document.createElement('input');
+    pw.type = 'password';
+    pw.autocomplete = 'current-password';
+    pw.placeholder = '트래커 비밀번호';
+    pw.setAttribute('aria-label', '트래커 비밀번호');
+    pw.hidden = !!tok;
+    var err = document.createElement('div');
+    err.className = 'err';
+    err.setAttribute('role', 'alert');
+    var row = document.createElement('div');
+    row.className = 'dbtns';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = '취소';
+    var go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'go';
+    go.textContent = '읽었음 처리';
+    row.appendChild(cancel);
+    row.appendChild(go);
+    [h3, sub, starRow, pw, err, row].forEach(function (el) { box.appendChild(el); });
+    dlg.appendChild(box);
+    document.body.appendChild(dlg);
+    function close() { document.removeEventListener('keydown', onKey); dlg.remove(); }
+    function onKey(e) { if (e.key === 'Escape' && !busy) close(); }
+    document.addEventListener('keydown', onKey);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg && !busy) close(); });
+    cancel.addEventListener('click', function () { if (!busy) close(); });
+    function setBusy(v) { busy = v; go.disabled = v; cancel.disabled = v; go.textContent = v ? '처리 중…' : '읽었음 처리'; }
+    function needPw(msg) { saveTok(null); pw.hidden = false; pw.value = ''; pw.focus(); err.textContent = msg; setBusy(false); }
+    function finish() {
+      shelfApi('finish', 'POST', { i: b.i, stars: stars }).then(function (r) {
+        if (r.s === 401) return needPw('다시 로그인해 주세요');
+        if (r.s !== 200 || !r.j || r.j.ok !== true) {
+          err.textContent = (r.j && r.j.error) || (r.s === 0 ? '연결하지 못했어요. 잠시 후 다시 해주세요' : '처리하지 못했어요');
+          return setBusy(false);
+        }
+        close();
+        reading = reading.filter(function (x) { return x.i !== b.i; });
+        drawReading(curReadId === b.i ? '' : curReadId, true);
+        toast(r.j.how === 'created' ? '읽었음으로 처리했어요 (전체 책장에 새로 만들어 연결)' : r.j.how === 'matched' ? '읽었음으로 처리했어요 (같은 제목의 책에 연결)' : '읽었음으로 처리했어요');
+        setTimeout(function () { fetchLiveBooks(true); }, 1200);
+      });
+    }
+    go.addEventListener('click', function () {
+      if (busy) return;
+      if (!stars) { err.textContent = '별점을 골라 주세요'; return; }
+      err.textContent = '';
+      setBusy(true);
+      if (tok) return finish();
+      var pass = pw.value;
+      if (!pass) return needPw('비밀번호를 입력해 주세요');
+      shelfApi('login', 'POST', { password: pass }).then(function (r) {
+        pw.value = '';
+        if (r.s === 200 && r.j && typeof r.j.token === 'string' && r.j.exp > Date.now()) {
+          saveTok({ t: r.j.token, e: r.j.exp });
+          pw.hidden = true;
+          return finish();
+        }
+        needPw(r.s === 401 ? '비밀번호가 맞지 않아요' : r.s === 429 ? '시도가 너무 많아요. 잠시 후 다시 해주세요' : (r.j && r.j.error) || '연결하지 못했어요');
+      });
+    });
+    (tok ? starRow.firstChild : pw).focus();
   }
 
   // ----- 모바일: 탭 접기 -----
