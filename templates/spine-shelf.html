@@ -792,7 +792,7 @@
         sub.textContent = '';
         var none = document.createElement('div');
         none.className = 'none';
-        none.textContent = '추가할 수 있는 책이 없어요. (대출중·연체 중이면서 아직 독서 중이 아닌 책만 나와요)';
+        none.textContent = '추가할 수 있는 책이 없어요. (대출중·연체 중이면서 병렬 독서가 “시작 전”인 책만 나와요)';
         list.appendChild(none);
         return;
       }
@@ -807,7 +807,6 @@
         var bits = [];
         if (typeof it.st === 'string' && it.st) bits.push(it.st.slice(0, 20));
         if (typeof it.x === 'string' && it.x) bits.push(it.x.slice(0, 30));
-        if (typeof it.pl === 'string' && it.pl) bits.push('현재: ' + it.pl.slice(0, 20));
         meta.textContent = bits.join(' · ');
         bt.appendChild(nm);
         if (bits.length) bt.appendChild(meta);
