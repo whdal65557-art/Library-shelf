@@ -77,6 +77,14 @@
   .dlg .st { -webkit-tap-highlight-color:transparent; font-size:32px; line-height:1; border:0; background:none; color:#d5d5d5; cursor:pointer; padding:2px; }
   .dlg .st.on { color:#f5a623; }
   .dlg input { width:100%; box-sizing:border-box; font:inherit; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; }
+  .dlg .clist { max-height:min(52vh,320px); overflow-y:auto; margin:0 0 8px; }
+  .dlg .cand { display:block; width:100%; text-align:left; font:inherit; padding:9px 11px; margin:0 0 6px; border:1px solid var(--line);
+    border-radius:8px; background:#fff; color:#000; cursor:pointer; }
+  .dlg .cand:hover { border-color:#999; }
+  .dlg .cand:disabled { opacity:.5; cursor:default; }
+  .dlg .cand b { display:block; font-size:13.5px; font-weight:700; }
+  .dlg .cand span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+  .dlg .none { font-size:13px; color:var(--muted); padding:10px 2px; }
   .dlg .caps { color:#b54708; font-size:12.5px; margin:4px 0 0; }
   .dlg .caps[hidden] { display:none; }
   .dlg .err { color:#b42318; font-size:12.5px; min-height:18px; margin:2px 0 8px; }
@@ -101,6 +109,10 @@
   .ghead { font-size:15px; font-weight:800; letter-spacing:-.02em; margin:14px 0 -6px; }
   .ghead small { font-size:12px; font-weight:600; color:var(--muted); margin-left:6px; }
   .group:first-child .ghead { margin-top:4px; }
+  .ghead.rh { display:flex; align-items:center; }
+  .radd { margin-left:auto; font:inherit; font-size:12px; font-weight:700; letter-spacing:0; padding:5px 12px; border:1px solid var(--line);
+    border-radius:999px; background:#fff; color:#000; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .radd:hover { border-color:#999; }
   .loading { color:var(--muted); font-size:12px; padding:70px 0 20px; border-bottom:12px solid #a77a4a; }
   .row { display:flex; align-items:flex-end; gap:1px; min-height:230px; padding:0 2px 12px;
     width:max-content; min-width:100%; box-shadow:0 6px 8px -3px rgba(0,0,0,.3);
@@ -248,15 +260,25 @@
   function drawReading(keepId, noProg) {
     winOff.forEach(function (f) { f(); });
     winOff = [];
-    if (!reading.length) { readingEl.hidden = true; readingEl.textContent = ''; return; }
+    if (!reading.length && !ACT) { readingEl.hidden = true; readingEl.textContent = ''; return; }
     readingEl.textContent = '';
     var h = document.createElement('div');
-    h.className = 'ghead';
+    h.className = 'ghead' + (ACT ? ' rh' : '');
     h.appendChild(document.createTextNode('지금 읽는 책'));
     var sm = document.createElement('small');
     sm.textContent = reading.length + '권';
     h.appendChild(sm);
+    if (ACT) {
+      var addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'radd';
+      addBtn.textContent = '+ 추가';
+      addBtn.setAttribute('aria-label', '읽는 책 추가');
+      addBtn.addEventListener('click', function () { openStart(); });
+      h.appendChild(addBtn);
+    }
     readingEl.appendChild(h);
+    if (!reading.length) { refreshReading = function () {}; readingEl.hidden = false; return; }
 
     var wrap = document.createElement('div');
     wrap.className = 'rwrap';
@@ -482,11 +504,11 @@
   function sigOf(list) {
     return JSON.stringify(list.map(function (b) { return [b.i || '', b.t, b.c || '', b.u || '', b.x || '', b.xr ? 1 : 0]; }));
   }
-  function fetchLiveReading() {
+  function fetchLiveReading(fresh) {
     if (!cfg.reading || !window.fetch) return;
     var ctl = window.AbortController ? new AbortController() : null;
     var to = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
-    fetch(TRACKER + 'pub/reading', { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+    fetch(TRACKER + 'pub/reading', { credentials: 'omit', cache: fresh ? 'no-store' : 'default', signal: ctl ? ctl.signal : undefined })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         clearTimeout(to);
@@ -691,6 +713,167 @@
       });
     });
     (tok ? starRow.firstChild : pw).focus();
+  }
+
+  // ----- 선반에서 "읽는 책 추가": 대출 중인 책 목록에서 골라 병렬 독서를 "독서 중"으로 바꿔요 (같은 로그인·토큰 사용) -----
+  function openStart() {
+    hideTip();
+    var busy = false;
+    var dlg = document.createElement('div');
+    dlg.className = 'dlg';
+    var box = document.createElement('div');
+    box.className = 'box';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    var h3 = document.createElement('h3');
+    h3.textContent = '읽는 책 추가';
+    var sub = document.createElement('p');
+    sub.className = 'sub';
+    var list = document.createElement('div');
+    list.className = 'clist';
+    var pw = document.createElement('input');
+    pw.type = 'password';
+    pw.autocomplete = 'current-password';
+    pw.placeholder = '트래커 비밀번호';
+    pw.setAttribute('aria-label', '트래커 비밀번호');
+    var caps = document.createElement('div');
+    caps.className = 'caps';
+    caps.textContent = 'Caps Lock이 켜져 있어요';
+    caps.hidden = true;
+    function capsCheck(e) {
+      try { caps.hidden = pw.hidden || !(e.getModifierState && e.getModifierState('CapsLock')); } catch (x) { caps.hidden = true; }
+    }
+    pw.addEventListener('keydown', capsCheck);
+    pw.addEventListener('keyup', capsCheck);
+    pw.addEventListener('blur', function () { caps.hidden = true; });
+    var err = document.createElement('div');
+    err.className = 'err';
+    err.setAttribute('role', 'alert');
+    var row = document.createElement('div');
+    row.className = 'dbtns';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = '닫기';
+    var go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'go';
+    go.textContent = '확인';
+    row.appendChild(cancel);
+    row.appendChild(go);
+    [h3, sub, list, pw, caps, err, row].forEach(function (el) { box.appendChild(el); });
+    dlg.appendChild(box);
+    document.body.appendChild(dlg);
+    function close() { document.removeEventListener('keydown', onKey); dlg.remove(); }
+    function onKey(e) { if (e.key === 'Escape' && !busy) close(); }
+    document.addEventListener('keydown', onKey);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg && !busy) close(); });
+    cancel.addEventListener('click', function () { if (!busy) close(); });
+
+    function showLogin(msg) {
+      saveTok(null);
+      list.textContent = '';
+      sub.textContent = '트래커 비밀번호를 입력하면 대출 중인 책 목록을 불러와요.';
+      pw.hidden = false;
+      pw.value = '';
+      go.hidden = false;
+      go.disabled = false;
+      go.textContent = '확인';
+      err.textContent = msg || '';
+      busy = false;
+      pw.focus();
+    }
+    function drawList(items) {
+      pw.hidden = true;
+      caps.hidden = true;
+      go.hidden = true;
+      list.textContent = '';
+      var ok = (items || []).filter(function (it) { return it && typeof it.t === 'string' && /^[0-9a-f]{32}$/.test(it.i); });
+      if (!ok.length) {
+        sub.textContent = '';
+        var none = document.createElement('div');
+        none.className = 'none';
+        none.textContent = '추가할 수 있는 책이 없어요. (대출중·연체 중이면서 아직 독서 중이 아닌 책만 나와요)';
+        list.appendChild(none);
+        return;
+      }
+      sub.textContent = '책을 누르면 바로 “독서 중”으로 바뀌어요.';
+      ok.forEach(function (it) {
+        var bt = document.createElement('button');
+        bt.type = 'button';
+        bt.className = 'cand';
+        var nm = document.createElement('b');
+        nm.textContent = String(it.t).slice(0, 200);
+        var meta = document.createElement('span');
+        var bits = [];
+        if (typeof it.st === 'string' && it.st) bits.push(it.st.slice(0, 20));
+        if (typeof it.x === 'string' && it.x) bits.push(it.x.slice(0, 30));
+        if (typeof it.pl === 'string' && it.pl) bits.push('현재: ' + it.pl.slice(0, 20));
+        meta.textContent = bits.join(' · ');
+        bt.appendChild(nm);
+        if (bits.length) bt.appendChild(meta);
+        bt.addEventListener('click', function () { start(it, bt); });
+        list.appendChild(bt);
+      });
+    }
+    function setListBusy(v) {
+      busy = v;
+      cancel.disabled = v;
+      Array.prototype.forEach.call(list.querySelectorAll('.cand'), function (x) { x.disabled = v; });
+    }
+    function start(it, bt) {
+      if (busy) return;
+      err.textContent = '';
+      setListBusy(true);
+      bt.firstChild.textContent = String(it.t).slice(0, 200) + ' …처리 중';
+      shelfApi('start', 'POST', { i: it.i }).then(function (r) {
+        if (r.s === 401) { return showLogin('다시 로그인해 주세요'); }
+        if (r.s !== 200 || !r.j || r.j.ok !== true) {
+          bt.firstChild.textContent = String(it.t).slice(0, 200);
+          err.textContent = (r.j && r.j.error) || (r.s === 0 ? '연결하지 못했어요. 잠시 후 다시 해주세요' : '처리하지 못했어요');
+          return setListBusy(false);
+        }
+        close();
+        toast(r.j.already ? '이미 독서 중인 책이에요' : '독서 중으로 바꿨어요');
+        fetchLiveReading(true);
+        setTimeout(function () { fetchLiveReading(true); }, 1500);
+      });
+    }
+    function load() {
+      busy = true;
+      pw.hidden = true;
+      go.hidden = true;
+      err.textContent = '';
+      sub.textContent = '불러오는 중…';
+      list.textContent = '';
+      shelfApi('candidates', 'GET').then(function (r) {
+        busy = false;
+        if (r.s === 401) return showLogin('다시 로그인해 주세요');
+        if (r.s !== 200 || !r.j || r.j.ok !== true || !Array.isArray(r.j.items)) {
+          sub.textContent = '';
+          err.textContent = (r.j && r.j.error) || (r.s === 0 ? '연결하지 못했어요. 잠시 후 다시 해주세요' : '목록을 불러오지 못했어요');
+          return;
+        }
+        drawList(r.j.items);
+      });
+    }
+    go.addEventListener('click', function () {
+      if (busy) return;
+      var pass = pw.value;
+      if (!pass) { err.textContent = '비밀번호를 입력해 주세요'; return; }
+      err.textContent = '';
+      busy = true;
+      go.disabled = true;
+      shelfApi('login', 'POST', { password: pass }).then(function (r) {
+        pw.value = '';
+        if (r.s === 200 && r.j && typeof r.j.token === 'string' && r.j.exp > Date.now()) {
+          saveTok({ t: r.j.token, e: r.j.exp });
+          return load();
+        }
+        showLogin(r.s === 401 ? '비밀번호가 맞지 않아요' : r.s === 429 ? '시도가 너무 많아요. 잠시 후 다시 해주세요' : (r.j && r.j.error) || '연결하지 못했어요');
+      });
+    });
+    pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') go.click(); });
+    if (tok) load(); else showLogin('');
   }
 
   // ----- 모바일: 탭 접기 -----
