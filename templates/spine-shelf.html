@@ -77,6 +77,8 @@
   .dlg .st { -webkit-tap-highlight-color:transparent; font-size:32px; line-height:1; border:0; background:none; color:#d5d5d5; cursor:pointer; padding:2px; }
   .dlg .st.on { color:#f5a623; }
   .dlg input { width:100%; box-sizing:border-box; font:inherit; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; }
+  .dlg .caps { color:#b54708; font-size:12.5px; margin:4px 0 0; }
+  .dlg .caps[hidden] { display:none; }
   .dlg .err { color:#b42318; font-size:12.5px; min-height:18px; margin:2px 0 8px; }
   .dlg .dbtns { display:flex; gap:8px; }
   .dlg .dbtns button { flex:1; font:inherit; font-size:14px; font-weight:700; padding:10px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
@@ -118,7 +120,7 @@
   .count { font-size:22px; font-weight:800; letter-spacing:-.03em; }
   .count small { font-size:13px; font-weight:600; margin-left:1px; }
   .meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
-  .meta .stat, .meta .pill { font:inherit; font-size:12px; color:var(--muted); background:#fafafa; border:1px solid var(--line);
+  .meta .stat, .meta .pill { font:inherit; font-size:12px; color:#000; background:#fafafa; border:1px solid var(--line);
     border-radius:999px; padding:6px 13px; min-height:30px; }
   .meta .stat { cursor:pointer; }
   .meta .stat:hover { border-color:#999; }
@@ -622,6 +624,16 @@
     pw.placeholder = '트래커 비밀번호';
     pw.setAttribute('aria-label', '트래커 비밀번호');
     pw.hidden = !!tok;
+    var caps = document.createElement('div');
+    caps.className = 'caps';
+    caps.textContent = 'Caps Lock이 켜져 있어요';
+    caps.hidden = true;
+    function capsCheck(e) {
+      try { caps.hidden = pw.hidden || !(e.getModifierState && e.getModifierState('CapsLock')); } catch (x) { caps.hidden = true; }
+    }
+    pw.addEventListener('keydown', capsCheck);
+    pw.addEventListener('keyup', capsCheck);
+    pw.addEventListener('blur', function () { caps.hidden = true; });
     var err = document.createElement('div');
     err.className = 'err';
     err.setAttribute('role', 'alert');
@@ -636,7 +648,7 @@
     go.textContent = '읽었음 처리';
     row.appendChild(cancel);
     row.appendChild(go);
-    [h3, sub, starRow, pw, err, row].forEach(function (el) { box.appendChild(el); });
+    [h3, sub, starRow, pw, caps, err, row].forEach(function (el) { box.appendChild(el); });
     dlg.appendChild(box);
     document.body.appendChild(dlg);
     function close() { document.removeEventListener('keydown', onKey); dlg.remove(); }
@@ -995,22 +1007,15 @@
       el.appendChild(b);
       meta.appendChild(el);
     }
-    var pages = list.reduce(function (n, b) { return n + (b.p || 0); }, 0);
-    if (pages) item('페이지', pages.toLocaleString('ko-KR') + 'p');
-
-    // 아래 세 항목은 연도 전체 기준이고, 누르면 책장에 그 조건이 걸려요 (다시 누르면 해제)
-    var months = {};
-    all.forEach(function (b) { if (b.d) { var m = b.d.slice(0, 7); months[m] = (months[m] || 0) + 1; } });
-    var tm = topOf(months, true);
-    if (tm) item('많이 읽은 달', (current === ALL ? tm.slice(0, 4) + '년 ' : '') + Number(tm.slice(5, 7)) + '월 · ' + months[tm] + '권', {
-      active: fMonth === tm,
-      onClick: function () { fMonth = fMonth === tm ? '' : tm; render(); }
-    });
+    // 분야·별점 항목은 연도 전체 기준이고, 누르면 책장에 그 조건이 걸려요 (다시 누르면 해제)
 
     var cats = {};
     all.forEach(function (b) { (b.k || []).forEach(function (c) { cats[c] = (cats[c] || 0) + 1; }); });
     var tc = topOf(cats);
-    if (tc) item('가장 많이 읽은 분야', tc + ' · ' + cats[tc] + '권', {
+    var catLabel = current === ALL ? '많이 읽은 분야'
+      : current === String(new Date().getFullYear()) ? '올해 많이 읽은 분야'
+      : /^\d{4}$/.test(current) ? current + '년 많이 읽은 분야' : '많이 읽은 분야';
+    if (tc) item(catLabel, tc + ' · ' + cats[tc] + '권', {
       active: currentCat === tc,
       onClick: function () { currentCat = currentCat === tc ? '' : tc; render(); }
     });
@@ -1021,6 +1026,9 @@
       onClick: function () { fFive = !fFive; render(); }
     });
     else item('별점 5점', '0권');
+
+    var pages = list.reduce(function (n, b) { return n + (b.p || 0); }, 0);
+    if (pages) item('페이지', pages.toLocaleString('ko-KR') + 'p');
     statsEl.appendChild(meta);
   }
 
