@@ -1184,7 +1184,7 @@
       cr.style.height = Math.round(cw * 71 / 85) + 'px';
       a.appendChild(cr);
     }
-    a.addEventListener('mouseenter', function () { if (!touchMode) showTip(a, b); });
+    a.addEventListener('mouseenter', function (e) { if (!touchMode) showTip(a, b, undefined, { x: e.clientX, y: e.clientY }); });
     a.addEventListener('mouseleave', function () { if (!touchMode) schedHide(); });
     a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
     a.addEventListener('blur', function () { if (!touchMode) schedHide(); });
@@ -1208,7 +1208,7 @@
   function schedHide() { clearTimeout(hideTimer); hideTimer = setTimeout(hideTip, 180); }
   tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
   tip.addEventListener('mouseleave', function () { if (!touchMode) schedHide(); });
-  function showTip(el, b, tapY) {
+  function showTip(el, b, tapY, mouse) {
     clearTimeout(hideTimer);
     tipBook = b;
     if (activeEl && activeEl !== el) activeEl.classList.remove('active');
@@ -1261,7 +1261,7 @@
     if (b.k && b.k.length) line(b.k.join(' · '));
     tip.classList.toggle('touch', touchMode);
     var tipDetId = DET ? pageId(b.u) : '';
-    tip.classList.toggle('act', !!tipDetId);
+    tip.classList.toggle('act', !!(tipDetId || b.u));
     if (tipDetId) {
       var dbn = document.createElement('button');
       dbn.type = 'button';
@@ -1270,7 +1270,7 @@
       dbn.addEventListener('click', function (e) { e.stopPropagation(); hideTip(); openDetail(b, tipDetId); });
       tip.appendChild(dbn);
     }
-    if (touchMode && b.u) {
+    if (b.u) {
       var hint = document.createElement('a');
       hint.className = 'hint';
       hint.href = b.u; hint.target = '_blank'; hint.rel = 'noopener noreferrer';
@@ -1284,6 +1284,12 @@
     var left = clamp(r.left + r.width / 2 - tw / 2, 8, Math.max(8, vw - tw - 8));
     var top = r.top - th - 10;
     if (top < 8) top = Math.min(r.bottom + 10, Math.max(8, vh - th - 8));
+    if (mouse && !touchMode) {
+      // PC: 마우스 위치 바로 위에 (모자라면 아래에) 띄워서 버튼까지 마우스를 조금만 움직이면 되게
+      left = clamp(mouse.x - tw / 2, 8, Math.max(8, vw - tw - 8));
+      top = mouse.y - th - 12;
+      if (top < 8) top = Math.min(mouse.y + 20, Math.max(8, vh - th - 8));
+    }
     if (touchMode && typeof tapY === 'number') {
       // 모바일: 누른 위치 근처에, 지금 화면에 보이는 영역 안으로
       var vt = vis ? Math.max(0, vis.top) : 0;
