@@ -352,7 +352,7 @@ async function buildWidget(w) {
   const template = await fs.readFile(path.join(here, 'templates', `${w.layout}.html`), 'utf8');
   const reading = SAMPLE ? sampleReading() : await fetchReading(w);
   const live = liveBooksOk(w);
-  const payload = { config: { title: w.title, heightMode: w.heightMode || 'natural', baseHeight: w.baseHeight || 170, reading: !!w.reading, act: !!w.reading && w.actions !== false, live: live.ok, dbId: live.ok ? String(w.databaseId).replace(/-/g, '').toLowerCase() : '' }, books, reading };
+  const payload = { config: { title: w.title, heightMode: w.heightMode || 'natural', baseHeight: w.baseHeight || 170, reading: !!w.reading, act: !!w.reading && w.actions !== false, detail: w.detail !== false, live: live.ok, dbId: live.ok ? String(w.databaseId).replace(/-/g, '').toLowerCase() : '' }, books, reading };
   const html = template.replace('__TITLE__', escHtml(w.title)).replace('__DATA__', () => jsonForHtml(payload));
   const dir = path.join(outDir, w.slug);
   await fs.mkdir(dir, { recursive: true });
