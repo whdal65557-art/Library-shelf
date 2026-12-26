@@ -85,6 +85,17 @@
   .dlg .cand b { display:block; font-size:13.5px; font-weight:700; }
   .dlg .cand span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
   .dlg .none { font-size:13px; color:var(--muted); padding:10px 2px; }
+  .dlg .box.wide { max-width:400px; max-height:88vh; overflow-y:auto; }
+  .dlg .dgrid { display:grid; grid-template-columns:auto 1fr; gap:5px 14px; margin:10px 0 4px; font-size:13px; }
+  .dlg .dgrid dt { color:var(--muted); }
+  .dlg .dgrid dd { margin:0; font-weight:700; color:#000; text-align:right; }
+  .dlg .dsec { margin:14px 0 4px; font-size:12.5px; font-weight:800; color:#000; }
+  .dlg .dchart { width:100%; height:auto; display:block; }
+  .dlg .dnote { font-size:12px; color:var(--muted); margin-top:2px; }
+  .dlg .dyear { display:flex; gap:8px; align-items:flex-start; margin:6px 0; }
+  .dlg .dyear b { flex:none; font-size:12.5px; width:36px; padding-top:3px; }
+  .dlg .dchips { display:flex; flex-wrap:wrap; gap:4px; }
+  .dlg .dchips span { font-size:11.5px; padding:2px 7px; border-radius:999px; background:#eef6f0; color:#216e39; border:1px solid #cfe5d5; }
   .dlg .caps { color:#b54708; font-size:12.5px; margin:4px 0 0; }
   .dlg .caps[hidden] { display:none; }
   .dlg .err { color:#b42318; font-size:12.5px; min-height:18px; margin:2px 0 8px; }
@@ -144,7 +155,10 @@
   .tip { position:fixed; z-index:10; width:176px; background:#fff; border:1px solid var(--line); border-radius:8px;
     padding:8px; box-shadow:0 6px 24px rgba(0,0,0,.14); pointer-events:none; font-size:12px; line-height:1.45; }
   .tip[hidden] { display:none; }
-  .tip.touch { pointer-events:auto; }
+  .tip.touch, .tip.act { pointer-events:auto; }
+  .tip .dbtn { display:block; width:100%; margin-top:8px; padding:8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:#000;
+    font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; text-align:center; }
+  .tip .dbtn:hover { border-color:#999; }
   .tip .hint { display:block; margin-top:10px; padding:10px 8px; border-radius:6px; background:var(--ink); color:#fff;
     font-weight:700; font-size:13px; text-align:center; text-decoration:none; }
   .tip.gold { border-color:#E8B21A; box-shadow:0 6px 24px rgba(190,132,20,.3); }
@@ -249,6 +263,7 @@
   // ----- 지금 읽는 책 (위쪽 고정 선반) -----
   var TRACKER = (cfg.trackerUrl || 'https://reading-tracker.whdal65557.workers.dev/').replace(/\/?$/, '/');
   var ACT = cfg.act !== false && !!window.fetch && /^https:\/\//.test(TRACKER);
+  var DET = cfg.detail !== false && !!window.fetch && /^https:\/\//.test(TRACKER);
   function pageId(u) {
     var m = /([0-9a-f]{32})\/?$/i.exec(String(u || '').split(/[?#]/)[0]);
     return m ? m[1].toLowerCase() : '';
@@ -341,9 +356,18 @@
       }
       var pid = pageId(b.u);
       var canFinish = ACT && /^[0-9a-f]{32}$/.test(b.i || '');
-      if (pid || canFinish) {
+      var detId = /^[0-9a-f]{32}$/.test(b.i || '') ? b.i : pid;
+      if (pid || canFinish || (DET && detId)) {
         var rw = document.createElement('div');
         rw.className = 'rbtns';
+        if (DET && detId) {
+          var db = document.createElement('button');
+          db.type = 'button';
+          db.className = 'rec';
+          db.textContent = '상세';
+          db.addEventListener('click', function () { openDetail(b, detId); });
+          rw.appendChild(db);
+        }
         if (pid) {
           var rb = document.createElement('a');
           rb.className = 'rec';
@@ -875,6 +899,121 @@
     if (tok) load(); else showLogin('');
   }
 
+  // ----- 책 상세: 열 때 트래커(/pub/book)에서 읽은 날·읽은 양을 받아 보여 줘요 (읽기 전용, 실패하면 창 안에 안내만) -----
+  var D_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function dayNum(d) { return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5; }
+  function fmtDay(d) { return d.slice(0, 4) + '.' + d.slice(5, 7) + '.' + d.slice(8, 10); }
+  function cleanDetail(j) {
+    var out = { found: j.found === true, d: [], p: [], e: '' };
+    if (Array.isArray(j.d)) out.d = j.d.filter(function (x) { return typeof x === 'string' && D_RE.test(x); }).slice(0, 3000).sort();
+    if (j.p && typeof j.p === 'object') {
+      Object.keys(j.p).slice(0, 3000).forEach(function (k) {
+        var m = /^(\d{1,5})\/(\d{1,5})$/.exec(typeof j.p[k] === 'string' ? j.p[k] : '');
+        if (D_RE.test(k) && m && +m[2] > 0) out.p.push({ d: k, n: Math.min(+m[1], +m[2]), t: +m[2] });
+      });
+      out.p.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+    }
+    if (typeof j.e === 'string' && D_RE.test(j.e)) out.e = j.e;
+    return out;
+  }
+  function drawChart(pts) {
+    var NS = 'http://www.w3.org/2000/svg', W = 320, H = 120, L = 8, R = 8, T = 10, B = 10;
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('class', 'dchart');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', '날짜별 읽은 양 그래프');
+    var total = Math.max.apply(null, pts.map(function (q) { return q.t; }));
+    var x0 = dayNum(pts[0].d), x1 = dayNum(pts[pts.length - 1].d), span = Math.max(1, x1 - x0);
+    function X(d) { return L + (dayNum(d) - x0) / span * (W - L - R); }
+    function Y(n) { return T + (1 - Math.min(n, total) / total) * (H - T - B); }
+    function mk(tag, at) { var el = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { el.setAttribute(k, at[k]); }); svg.appendChild(el); return el; }
+    mk('line', { x1: L, x2: W - R, y1: Y(0), y2: Y(0), stroke: '#ddd', 'stroke-width': 1 });
+    mk('line', { x1: L, x2: W - R, y1: Y(total), y2: Y(total), stroke: '#ddd', 'stroke-width': 1, 'stroke-dasharray': '3 3' });
+    mk('polyline', { points: pts.map(function (q) { return X(q.d).toFixed(1) + ',' + Y(q.n).toFixed(1); }).join(' '), fill: 'none', stroke: '#30a14e', 'stroke-width': 2, 'stroke-linejoin': 'round' });
+    pts.forEach(function (q) { mk('circle', { cx: X(q.d).toFixed(1), cy: Y(q.n).toFixed(1), r: 2.8, fill: '#30a14e' }); });
+    return svg;
+  }
+  function openDetail(b, id) {
+    hideTip();
+    var busy = true, ctl = window.AbortController ? new AbortController() : null;
+    var dlg = document.createElement('div');
+    dlg.className = 'dlg';
+    var box = document.createElement('div');
+    box.className = 'box wide';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    var h3 = document.createElement('h3');
+    h3.textContent = String(b.t || '').slice(0, 200);
+    var body = document.createElement('div');
+    var row = document.createElement('div');
+    row.className = 'dbtns';
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = '닫기';
+    row.appendChild(cancel);
+    [h3, body, row].forEach(function (el) { box.appendChild(el); });
+    box.querySelector('.dbtns').style.marginTop = '12px';
+    dlg.appendChild(box);
+    document.body.appendChild(dlg);
+    function close() { document.removeEventListener('keydown', onKey); if (ctl) ctl.abort(); dlg.remove(); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
+    cancel.addEventListener('click', close);
+    function note(msg) { body.textContent = ''; var n = document.createElement('div'); n.className = 'none'; n.textContent = msg; body.appendChild(n); }
+    function add(el) { body.appendChild(el); return el; }
+    function sec(t) { var d = document.createElement('div'); d.className = 'dsec'; d.textContent = t; add(d); }
+    function draw(dt) {
+      body.textContent = '';
+      if (!dt.found || !dt.d.length) return note('아직 읽은 날 기록이 없어요.');
+      var first = dt.d[0], last = dt.d[dt.d.length - 1];
+      var days = Math.round(dayNum(last) - dayNum(first)) + 1;
+      var g = document.createElement('dl');
+      g.className = 'dgrid';
+      [['시작일', fmtDay(first)], ['완독일', dt.e ? fmtDay(dt.e) : '아직 읽는 중'], ['읽은 날 수', dt.d.length + '일'], ['기간', days + '일 (' + fmtDay(first).slice(5) + ' ~ ' + fmtDay(last).slice(5) + ')']].forEach(function (kv) {
+        var a = document.createElement('dt'); a.textContent = kv[0];
+        var v = document.createElement('dd'); v.textContent = kv[1];
+        g.appendChild(a); g.appendChild(v);
+      });
+      add(g);
+      if (dt.p.length >= 2) {
+        sec('읽은 양');
+        add(drawChart(dt.p));
+        var lp = dt.p[dt.p.length - 1];
+        var nt = document.createElement('div');
+        nt.className = 'dnote';
+        nt.textContent = '마지막 기록 ' + lp.n + '/' + lp.t + ' · ' + Math.floor(lp.n / lp.t * 100) + '% (' + fmtDay(lp.d).slice(5) + ')';
+        add(nt);
+      }
+      sec('읽은 날짜');
+      var years = {};
+      dt.d.forEach(function (d) { (years[d.slice(0, 4)] = years[d.slice(0, 4)] || []).push(d); });
+      Object.keys(years).sort().forEach(function (y) {
+        var yr = document.createElement('div');
+        yr.className = 'dyear';
+        var yl = document.createElement('b');
+        yl.textContent = y;
+        var ch = document.createElement('div');
+        ch.className = 'dchips';
+        years[y].forEach(function (d) { var c = document.createElement('span'); c.textContent = +d.slice(5, 7) + '/' + +d.slice(8, 10); ch.appendChild(c); });
+        yr.appendChild(yl); yr.appendChild(ch);
+        add(yr);
+      });
+    }
+    note('불러오는 중…');
+    var to = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+    fetch(TRACKER + 'pub/book?id=' + encodeURIComponent(id), { credentials: 'omit', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        clearTimeout(to);
+        if (!dlg.isConnected) return;
+        if (!j || j.ok !== true) return note('상세를 불러오지 못했어요. 잠시 후 다시 해주세요.');
+        draw(cleanDetail(j));
+      })
+      .catch(function () { clearTimeout(to); if (dlg.isConnected) note('상세를 불러오지 못했어요. 잠시 후 다시 해주세요.'); });
+  }
+
   // ----- 모바일: 탭 접기 -----
   function updateFold() {
     var open = wrapEl.classList.contains('open');
@@ -1046,9 +1185,9 @@
       a.appendChild(cr);
     }
     a.addEventListener('mouseenter', function () { if (!touchMode) showTip(a, b); });
-    a.addEventListener('mouseleave', function () { if (!touchMode) hideTip(); });
+    a.addEventListener('mouseleave', function () { if (!touchMode) schedHide(); });
     a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
-    a.addEventListener('blur', function () { if (!touchMode) hideTip(); });
+    a.addEventListener('blur', function () { if (!touchMode) schedHide(); });
     a.addEventListener('click', function (e) {
       if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
     });
@@ -1065,7 +1204,12 @@
     }, { threshold: (function () { var a = []; for (var i = 0; i <= 50; i++) a.push(i / 50); return a; })() });
     io.observe(document.querySelector('.wrap'));
   } catch (e) {}
+  var hideTimer = 0;
+  function schedHide() { clearTimeout(hideTimer); hideTimer = setTimeout(hideTip, 180); }
+  tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+  tip.addEventListener('mouseleave', function () { if (!touchMode) schedHide(); });
   function showTip(el, b, tapY) {
+    clearTimeout(hideTimer);
     tipBook = b;
     if (activeEl && activeEl !== el) activeEl.classList.remove('active');
     activeEl = el;
@@ -1116,6 +1260,16 @@
     if (b.r) line(new Array(b.r + 1).join('⭐'));
     if (b.k && b.k.length) line(b.k.join(' · '));
     tip.classList.toggle('touch', touchMode);
+    var tipDetId = DET ? pageId(b.u) : '';
+    tip.classList.toggle('act', !!tipDetId);
+    if (tipDetId) {
+      var dbn = document.createElement('button');
+      dbn.type = 'button';
+      dbn.className = 'dbtn';
+      dbn.textContent = '상세 보기';
+      dbn.addEventListener('click', function (e) { e.stopPropagation(); hideTip(); openDetail(b, tipDetId); });
+      tip.appendChild(dbn);
+    }
     if (touchMode && b.u) {
       var hint = document.createElement('a');
       hint.className = 'hint';
@@ -1142,6 +1296,7 @@
     tip.style.top = top + 'px';
   }
   function hideTip() {
+    clearTimeout(hideTimer);
     if (activeEl) activeEl.classList.remove('active');
     activeEl = null;
     tipBook = null;
