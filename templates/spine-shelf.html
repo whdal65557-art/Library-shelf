@@ -85,6 +85,8 @@
   .dlg .cand b { display:block; font-size:13.5px; font-weight:700; }
   .dlg .cand span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
   .dlg .none { font-size:13px; color:var(--muted); padding:10px 2px; }
+  body.v-reading h1, body.v-reading .bar, body.v-reading .cats, body.v-reading #shelf, body.v-reading .stats { display:none; }
+  body.v-shelf #reading { display:none !important; }
   .dlg .box.wide { max-width:400px; max-height:88vh; overflow-y:auto; }
   .dlg .dgrid { display:grid; grid-template-columns:auto 1fr; gap:5px 14px; margin:10px 0 4px; font-size:13px; }
   .dlg .dgrid dt { color:var(--muted); }
@@ -263,6 +265,9 @@
   // ----- 지금 읽는 책 (위쪽 고정 선반) -----
   var TRACKER = (cfg.trackerUrl || 'https://reading-tracker.whdal65557.workers.dev/').replace(/\/?$/, '/');
   var ACT = cfg.act !== false && !!window.fetch && /^https:\/\//.test(TRACKER);
+  // 보기 나누기: ?view=reading(지금 읽는 책만) / ?view=shelf(책장만), 없으면 전체 (노션에서 임베드를 두 개로 나눠 쓸 때)
+  var VIEW = (/[?&]view=(reading|shelf)(?:&|#|$)/.exec(location.search) || [])[1] || '';
+  if (VIEW) document.body.classList.add('v-' + VIEW);
   var DET = cfg.detail !== false && !!window.fetch && /^https:\/\//.test(TRACKER);
   function pageId(u) {
     var m = /([0-9a-f]{32})\/?$/i.exec(String(u || '').split(/[?#]/)[0]);
@@ -529,7 +534,7 @@
     return JSON.stringify(list.map(function (b) { return [b.i || '', b.t, b.c || '', b.u || '', b.x || '', b.xr ? 1 : 0]; }));
   }
   function fetchLiveReading(fresh) {
-    if (!cfg.reading || !window.fetch) return;
+    if (!cfg.reading || VIEW === 'shelf' || !window.fetch) return;
     var ctl = window.AbortController ? new AbortController() : null;
     var to = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
     fetch(TRACKER + 'pub/reading', { credentials: 'omit', cache: fresh ? 'no-store' : 'default', signal: ctl ? ctl.signal : undefined })
@@ -585,7 +590,7 @@
     render();
   }
   function fetchLiveBooks(fresh) {
-    if (cfg.live === false || !cfg.dbId || !window.fetch) return;
+    if (cfg.live === false || VIEW === 'reading' || !cfg.dbId || !window.fetch) return;
     var ctl = window.AbortController ? new AbortController() : null;
     var to = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
     fetch(TRACKER + 'pub/books?db=' + encodeURIComponent(cfg.dbId), { credentials: 'omit', cache: fresh ? 'no-store' : 'default', signal: ctl ? ctl.signal : undefined })
@@ -635,6 +640,21 @@
     t.textContent = msg;
     document.body.appendChild(t);
     setTimeout(function () { t.remove(); }, 4500);
+  }
+  // ----- 같은 브라우저에서 열린 다른 임베드(읽는 책/전체 책장)에 변경을 알려 줘요 (내용 없이 신호만 보내고, 받은 쪽이 직접 새로 불러와요) -----
+  var SYNC_KEY = 'shelfSync1', syncCh = null, syncTimer = null;
+  function onSync() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () {
+      fetchLiveReading(true);
+      fetchLiveBooks(true);
+    }, 1500);
+  }
+  try { if (window.BroadcastChannel) { syncCh = new BroadcastChannel(SYNC_KEY); syncCh.onmessage = onSync; } } catch (e) { syncCh = null; }
+  try { window.addEventListener('storage', function (e) { if (e.key === SYNC_KEY && e.newValue) onSync(); }); } catch (e) {}
+  function notifyOthers() {
+    try { if (syncCh) syncCh.postMessage(1); } catch (e) {}
+    try { localStorage.setItem(SYNC_KEY, String(Date.now())); } catch (e) {}
   }
   function openFinish(b) {
     hideTip();
@@ -716,6 +736,7 @@
         drawReading(curReadId === b.i ? '' : curReadId, true);
         toast(r.j.how === 'created' ? '읽었음으로 처리했어요 (전체 책장에 새로 만들어 연결)' : r.j.how === 'matched' ? '읽었음으로 처리했어요 (같은 제목의 책에 연결)' : '읽었음으로 처리했어요');
         setTimeout(function () { fetchLiveBooks(true); }, 1200);
+        notifyOthers();
       });
     }
     go.addEventListener('click', function () {
@@ -859,6 +880,7 @@
         toast(r.j.already ? '이미 독서 중인 책이에요' : '독서 중으로 바꿨어요');
         fetchLiveReading(true);
         setTimeout(function () { fetchLiveReading(true); }, 1500);
+        notifyOthers();
       });
     }
     function load() {
@@ -1413,7 +1435,9 @@
     });
   }
 
-  if (!years.length) {
+  if (VIEW === 'reading') {
+    // 지금 읽는 책 전용 보기: 책장은 그리지 않아요 (이미지도 불러오지 않음)
+  } else if (!years.length) {
     shelfEl.innerHTML = '';
     var e = document.createElement('div');
     e.className = 'empty';
@@ -1424,10 +1448,9 @@
     drawTabs();
     render();
   }
-  drawReading();
-  fetchLiveReading();
+  if (VIEW !== 'shelf') { drawReading(); fetchLiveReading(); }
   fetchLiveBooks();
-  try { narrowMQ.addEventListener('change', function () { if (years.length) render(); }); } catch (e) {}
+  try { narrowMQ.addEventListener('change', function () { if (years.length && VIEW !== 'reading') render(); }); } catch (e) {}
 })();
 </script>
 </body>
