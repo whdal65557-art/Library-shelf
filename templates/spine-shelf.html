@@ -159,9 +159,9 @@
   .tip[hidden] { display:none; }
   .tip.touch, .tip.act { pointer-events:auto; }
   .tip.pin { pointer-events:auto; }
-  .chip { position:fixed; z-index:9; max-width:240px; padding:4px 9px; border-radius:6px; background:var(--ink); color:#fff;
+  .hovtag { position:fixed; z-index:9; max-width:240px; padding:4px 9px; border-radius:6px; background:var(--ink); color:#fff;
     font-size:12px; font-weight:700; line-height:1.4; pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .chip[hidden] { display:none; }
+  .hovtag[hidden] { display:none; }
   .tip .dbtn { display:block; width:100%; margin-top:8px; padding:8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:#000;
     font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; text-align:center; }
   .tip .dbtn:hover { border-color:#999; }
@@ -190,7 +190,7 @@
   <div class="stats" id="stats"></div>
 </div>
 <div id="tip" class="tip" hidden></div>
-<div id="chip" class="chip" hidden></div>
+<div id="hovtag" class="hovtag" hidden></div>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 (function () {
@@ -1242,7 +1242,7 @@
   var hideTimer = 0;
   function schedHide() { clearTimeout(hideTimer); hideTimer = setTimeout(hideTip, 180); }
   tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
-  var chip = document.getElementById('chip');
+  var chip = document.getElementById('hovtag');
   function showChip(el, b) {
     chip.textContent = b.t;
     chip.hidden = false;
