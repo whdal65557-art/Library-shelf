@@ -122,7 +122,9 @@
   .ghead { font-size:15px; font-weight:800; letter-spacing:-.02em; margin:14px 0 -6px; }
   .ghead small { font-size:12px; font-weight:600; color:var(--muted); margin-left:6px; }
   .group:first-child .ghead { margin-top:4px; }
-  .ghead.rh { display:flex; align-items:center; }
+  .ghead.rh { display:flex; align-items:baseline; font-size:28px; font-weight:800; letter-spacing:-.04em; margin:6px 0 -2px; }
+  .ghead.rh small { font-size:14px; font-weight:700; color:var(--ink); letter-spacing:-.02em; margin-left:8px; }
+  .ghead.rh .radd { align-self:center; }
   .radd { margin-left:auto; font:inherit; font-size:12px; font-weight:700; letter-spacing:0; padding:5px 12px; border:1px solid var(--line);
     border-radius:999px; background:#fff; color:#000; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   .radd:hover { border-color:#999; }
@@ -133,7 +135,7 @@
       linear-gradient(#7d5731,#7d5731) left bottom / 100% 6px no-repeat; }
   .book { display:block; flex:none; position:relative; border-radius:1px 1px 0 0;
     transition:transform .12s; color:#222; text-decoration:none; }
-  .book:hover, .book.active { transform:translateY(-6px); }
+  .book:hover, .book.active { transform:translateY(-12px); }
   .book img { display:block; width:100%; height:100%; object-fit:fill; border-radius:1px 1px 0 0; }
   .crown { position:absolute; left:50%; bottom:100%; margin-bottom:4px; transform:translateX(-50%);
     pointer-events:none; background:url("data:image/svg+xml,%3Csvg viewBox=%221.5 7 85 71%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cpath d=%22M78.489 29.9089L71.5 64.5V70.5C71.5 73.8333 69.8333 75.5 66.5 75.5H20.5C17.1667 75.5 15.5 73.8333 15.5 70.5V64.5L8.51102 29.9089L11.3533 28.0594L27.5 39.5L41.0133 18.4699H45.9867L59.5 39.5L75.6467 28.0594L78.489 29.9089Z%22 fill=%22%23F8C926%22/%3E%3Cpath d=%22M78.489 29.9089L71.5 64.5V70.5C71.5 73.8333 69.8333 75.5 66.5 75.5H20.5C17.1667 75.5 15.5 73.8333 15.5 70.5V64.5L8.51102 29.9089M11.3533 28.0594L27.5 39.5L41.0133 18.4699M45.9867 18.4699L59.5 39.5L75.6467 28.0594%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Ccircle cx=%227.6%22 cy=%2225.4%22 r=%224.6%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Ccircle cx=%2243.5%22 cy=%2214.6%22 r=%224.6%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Ccircle cx=%2279.4%22 cy=%2225.4%22 r=%224.6%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3Cpath d=%22M17 67H73%22 stroke-width=%223%22 stroke=%22%23BE8414%22/%3E%3C/svg%3E") center/contain no-repeat; }
@@ -142,7 +144,7 @@
     text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
   .empty { color:var(--muted); padding:40px 0; text-align:center; font-size:14px; }
   .stats { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:10px 14px; margin-top:16px; }
-  .count { font-size:22px; font-weight:800; letter-spacing:-.03em; }
+  .count { order:2; margin-left:auto; font-size:22px; font-weight:800; letter-spacing:-.03em; }
   .count small { font-size:13px; font-weight:600; margin-left:1px; }
   .meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
   .meta .stat, .meta .pill { font:inherit; font-size:12px; color:#000; background:#fafafa; border:1px solid var(--line);
@@ -239,6 +241,8 @@
   function scaleNow() { return narrowMQ.matches ? 1.4 : 1.25; }
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  // 예스24 책등 이미지는 서점마다 픽셀 기준이 달라 실제 책 크기를 반영하지 못하므로 길이를 기본 높이로 통일
+  function isY24(b) { return !!(b && b.s && /^https?:\/\/image\.yes24\.com\//i.test(b.s)); }
   function widthFor(b) { return b.p ? clamp(Math.round(10 + b.p / 28), 12, 46) : 20; }
   function colorFor(title) {
     var h = 5381;
@@ -374,7 +378,7 @@
           var db = document.createElement('button');
           db.type = 'button';
           db.className = 'rec';
-          db.textContent = '상세';
+          db.textContent = '▦ 일지';
           db.addEventListener('click', function () { openDetail(b, detId); });
           rw.appendChild(db);
         }
@@ -1160,7 +1164,7 @@
       Promise.all(g.items.map(function (b) { return b.s ? load(b.s) : Promise.resolve(null); })).then(function (sizes) {
         if (my !== token) return;
         if (!refMed) {
-          var hs0 = sizes.filter(Boolean).map(function (z) { return z.h; }).sort(function (a, b) { return a - b; });
+          var hs0 = sizes.filter(function (z, ix) { return z && !isY24(g.items[ix]); }).map(function (z) { return z.h; }).sort(function (a, b) { return a - b; });
           if (hs0.length) refMed = hs0[Math.floor(hs0.length / 2)];
         }
         var k = refMed ? BASE / refMed : 1;
@@ -1170,7 +1174,7 @@
         rowEl.className = 'row';
         g.items.forEach(function (b, i) {
           var S = scaleNow(), w = widthFor(b), size = sizes[i], hh = BASE;
-          if (size && !UNIFORM) hh = clamp(Math.round(size.h * k), 110, 240);
+          if (size && !UNIFORM && !isY24(b)) hh = clamp(Math.round(size.h * k), 110, 240);
           hh = Math.round(hh * S);
           w = Math.round(w * S);
           if (size) w = clamp(Math.round(size.w * hh / size.h), 10, 150);
@@ -1263,35 +1267,13 @@
     el.classList.add('active');
     tip.textContent = '';
     tip.classList.toggle('gold', b.r === 5);
-    var sd = b.s && dims[b.s];
-    var TH = 225;
-    if (sd) {
-      // 책등을 크게 + 표지를 나란히
-      var sw = clamp(Math.round(TH * sd.w / sd.h), 14, 120);
-      var imgs = document.createElement('div');
-      imgs.className = 'imgs';
-      var si = document.createElement('img');
-      si.alt = ''; si.style.width = sw + 'px'; si.style.height = TH + 'px'; si.src = b.s;
-      si.onerror = function () { si.remove(); };
-      imgs.appendChild(si);
-      if (b.c) {
-        var ci = document.createElement('img');
-        ci.className = 'cvr';
-        ci.alt = ''; ci.style.width = '150px'; ci.style.height = TH + 'px'; ci.src = b.c;
-        ci.onerror = function () { ci.remove(); };
-        imgs.appendChild(ci);
-      }
-      tip.appendChild(imgs);
-      tip.style.width = Math.max(176, sw + (b.c ? 150 + 8 : 0) + 18) + 'px';
-    } else {
-      tip.style.width = '';
-      if (b.c) {
-        var img = document.createElement('img');
-        img.alt = '';
-        img.onerror = function () { img.remove(); };
-        img.src = b.c;
-        tip.appendChild(img);
-      }
+    tip.style.width = '';
+    if (b.c) {
+      var img = document.createElement('img');
+      img.alt = '';
+      img.onerror = function () { img.remove(); };
+      img.src = b.c;
+      tip.appendChild(img);
     }
     var t = document.createElement('div');
     t.className = 'tt';
