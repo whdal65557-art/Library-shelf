@@ -158,6 +158,10 @@
     padding:8px; box-shadow:0 6px 24px rgba(0,0,0,.14); pointer-events:none; font-size:12px; line-height:1.45; }
   .tip[hidden] { display:none; }
   .tip.touch, .tip.act { pointer-events:auto; }
+  .tip.pin { pointer-events:auto; }
+  .chip { position:fixed; z-index:9; max-width:240px; padding:4px 9px; border-radius:6px; background:var(--ink); color:#fff;
+    font-size:12px; font-weight:700; line-height:1.4; pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip[hidden] { display:none; }
   .tip .dbtn { display:block; width:100%; margin-top:8px; padding:8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:#000;
     font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; text-align:center; }
   .tip .dbtn:hover { border-color:#999; }
@@ -186,6 +190,7 @@
   <div class="stats" id="stats"></div>
 </div>
 <div id="tip" class="tip" hidden></div>
+<div id="chip" class="chip" hidden></div>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 (function () {
@@ -1206,12 +1211,20 @@
       cr.style.height = Math.round(cw * 71 / 85) + 'px';
       a.appendChild(cr);
     }
-    a.addEventListener('mouseenter', function (e) { if (!touchMode) showTip(a, b, undefined, { x: e.clientX, y: e.clientY }); });
-    a.addEventListener('mouseleave', function () { if (!touchMode) schedHide(); });
-    a.addEventListener('focus', function () { if (!touchMode) showTip(a, b); });
-    a.addEventListener('blur', function () { if (!touchMode) schedHide(); });
+    // PC: 마우스를 올리면 제목만 작게, 클릭하면 말풍선 (옆 책을 가리지 않게). 모바일: 한 번 누르면 말풍선
+    a.addEventListener('mouseenter', function () { if (!touchMode) showChip(a, b); });
+    a.addEventListener('mouseleave', function () { if (!touchMode) hideChip(); });
+    a.addEventListener('focus', function () { if (!touchMode) showChip(a, b); });
+    a.addEventListener('blur', function () { if (!touchMode) hideChip(); });
     a.addEventListener('click', function (e) {
-      if (touchMode && activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
+      if (touchMode) {
+        if (activeEl !== a) { e.preventDefault(); showTip(a, b, e.clientY); }
+        return;
+      }
+      e.preventDefault();
+      hideChip();
+      if (activeEl === a) { hideTip(); return; }
+      showTip(a, b); // 책 바로 위(자리가 없으면 아래)에 띄워 옆 책이 가려지지 않게
     });
     return a;
   }
@@ -1229,7 +1242,19 @@
   var hideTimer = 0;
   function schedHide() { clearTimeout(hideTimer); hideTimer = setTimeout(hideTip, 180); }
   tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
-  tip.addEventListener('mouseleave', function () { if (!touchMode) schedHide(); });
+  var chip = document.getElementById('chip');
+  function showChip(el, b) {
+    chip.textContent = b.t;
+    chip.hidden = false;
+    var r = el.getBoundingClientRect(), cw = chip.offsetWidth, ch = chip.offsetHeight;
+    var vw = document.documentElement.clientWidth;
+    var left = clamp(r.left + r.width / 2 - cw / 2, 4, Math.max(4, vw - cw - 4));
+    var top = r.top - ch - 4;
+    if (top < 4) top = r.bottom + 4;
+    chip.style.left = left + 'px';
+    chip.style.top = top + 'px';
+  }
+  function hideChip() { chip.hidden = true; }
   function showTip(el, b, tapY, mouse) {
     clearTimeout(hideTimer);
     tipBook = b;
@@ -1282,6 +1307,7 @@
     if (b.r) line(new Array(b.r + 1).join('⭐'));
     if (b.k && b.k.length) line(b.k.join(' · '));
     tip.classList.toggle('touch', touchMode);
+    tip.classList.add('pin');
     var tipDetId = DET ? pageId(b.u) : '';
     tip.classList.toggle('act', !!(tipDetId || b.u));
     if (tipDetId) {
@@ -1331,8 +1357,9 @@
     tip.hidden = true;
   }
   document.addEventListener('click', function (e) {
-    if (touchMode && !(e.target.closest && e.target.closest('.book, .rcard, .tip'))) hideTip();
+    if (!(e.target.closest && e.target.closest('.book, .rcard, .tip'))) hideTip();
   });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !tip.hidden) hideTip(); });
 
   // ----- 통계 -----
   function topOf(counts, latestWins) {
