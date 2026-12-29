@@ -11,9 +11,9 @@
   html, body { margin:0; background:#fff; color:var(--ink);
     font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif; }
   .wrap { max-width:1100px; margin:0 auto; padding:20px 16px 28px; }
-  h1 { margin:0 0 14px; font-size:28px; font-weight:800; letter-spacing:-.04em; }
+  h1 { display:flex; align-items:baseline; margin:0 0 14px; font-size:28px; font-weight:800; letter-spacing:-.04em; }
   .bar { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:space-between;
-    border-top:1px solid var(--line); padding-top:14px; }
+    padding-top:0; }
   .tabs { display:flex; flex-wrap:wrap; gap:6px; }
   .tab, .sort { font:inherit; font-size:13px; padding:5px 12px; border:1px solid var(--line); border-radius:999px;
     background:#fff; color:var(--ink); cursor:pointer; }
@@ -124,12 +124,15 @@
   .group:first-child .ghead { margin-top:4px; }
   .ghead.rh { display:flex; align-items:baseline; font-size:28px; font-weight:800; letter-spacing:-.04em; margin:6px 0 -2px; }
   .ghead.rh small { font-size:14px; font-weight:700; color:var(--ink); letter-spacing:-.02em; margin-left:8px; }
+  .ghead.rc { display:flex; align-items:baseline; }
   .ghead.rh .radd { align-self:center; }
+  .ghead .radd + .count { margin-left:0; }
+  .ghead .count small, .ghead.rh .count small { font-size:13px; font-weight:600; color:inherit; letter-spacing:0; margin-left:1px; }
   .radd { margin-left:auto; font:inherit; font-size:12px; font-weight:700; letter-spacing:0; padding:5px 12px; border:1px solid var(--line);
     border-radius:999px; background:#fff; color:#000; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   .radd:hover { border-color:#999; }
   .loading { color:var(--muted); font-size:12px; padding:70px 0 20px; border-bottom:12px solid #a77a4a; }
-  .row { display:flex; align-items:flex-end; gap:1px; min-height:230px; padding:0 2px 12px;
+  .row { display:flex; align-items:flex-end; gap:2px; min-height:260px; padding:0 2px 12px;
     width:max-content; min-width:100%; box-shadow:0 6px 8px -3px rgba(0,0,0,.3);
     background:linear-gradient(#a77a4a,#a77a4a) left bottom 6px / 100% 6px no-repeat,
       linear-gradient(#7d5731,#7d5731) left bottom / 100% 6px no-repeat; }
@@ -143,10 +146,10 @@
   .book.plain span { writing-mode:vertical-rl; line-height:1; max-height:100%; overflow:hidden;
     text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
   .empty { color:var(--muted); padding:40px 0; text-align:center; font-size:14px; }
-  .stats { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:10px 14px; margin-top:16px; }
-  .count { order:2; margin-left:auto; font-size:22px; font-weight:800; letter-spacing:-.03em; }
+  .stats { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px 14px; margin-top:16px; }
+  .count { margin-left:auto; padding-left:12px; font-size:22px; font-weight:800; letter-spacing:-.03em; }
   .count small { font-size:13px; font-weight:600; margin-left:1px; }
-  .meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+  .meta { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; font-size:12px; color:var(--muted); }
   .meta .stat, .meta .pill { font:inherit; font-size:12px; color:#000; background:#fafafa; border:1px solid var(--line);
     border-radius:999px; padding:6px 13px; min-height:30px; }
   .meta .stat { cursor:pointer; }
@@ -238,7 +241,7 @@
   var cache = {};
   var dims = {};
   var narrowMQ = window.matchMedia ? window.matchMedia('(max-width:640px)') : { matches: false };
-  function scaleNow() { return narrowMQ.matches ? 1.4 : 1.25; }
+  function scaleNow() { return narrowMQ.matches ? 1.55 : 1.45; }
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   // 예스24 책등 이미지는 서점마다 픽셀 기준이 달라 실제 책 크기를 반영하지 못하므로 길이를 기본 높이로 통일
@@ -283,7 +286,21 @@
     return m ? m[1].toLowerCase() : '';
   }
   var readingEl = document.getElementById('reading');
-  var reading = payload.reading || [];
+  // 읽는 책 정렬: 반납 임박(연체 → 당일 → 남은 일수 적은 순) 먼저, 반납일 없는 책은 뒤에 (같으면 받은 순서 그대로)
+  function dueRank(x) {
+    if (!x) return 1000;
+    var m = /연체\s*(\d+)/.exec(x);
+    if (m) return -1000 - Number(m[1]);
+    if (/D-?DAY/i.test(x)) return 0;
+    m = /(\d+)\s*일\s*전/.exec(x);
+    return m ? Number(m[1]) : 500;
+  }
+  function sortReading(list) {
+    return list.map(function (b, k) { return [b, k]; })
+      .sort(function (a, c) { return dueRank(a[0].x) - dueRank(c[0].x) || a[1] - c[1]; })
+      .map(function (p) { return p[0]; });
+  }
+  var reading = sortReading(payload.reading || []);
   var winOff = [], curReadId = '', refreshReading = function () {};
   function onWin(ev, fn) { window.addEventListener(ev, fn); winOff.push(function () { window.removeEventListener(ev, fn); }); }
   function drawReading(keepId, noProg) {
@@ -292,11 +309,8 @@
     if (!reading.length && !ACT) { readingEl.hidden = true; readingEl.textContent = ''; return; }
     readingEl.textContent = '';
     var h = document.createElement('div');
-    h.className = 'ghead' + (ACT ? ' rh' : '');
+    h.className = 'ghead rc' + (ACT ? ' rh' : '');
     h.appendChild(document.createTextNode('지금 읽는 책'));
-    var sm = document.createElement('small');
-    sm.textContent = reading.length + '권';
-    h.appendChild(sm);
     if (ACT) {
       var addBtn = document.createElement('button');
       addBtn.type = 'button';
@@ -306,6 +320,13 @@
       addBtn.addEventListener('click', function () { openStart(); });
       h.appendChild(addBtn);
     }
+    var cnt = document.createElement('div');
+    cnt.className = 'count';
+    cnt.appendChild(document.createTextNode(String(reading.length)));
+    var cu = document.createElement('small');
+    cu.textContent = '권';
+    cnt.appendChild(cu);
+    h.appendChild(cnt);
     readingEl.appendChild(h);
     if (!reading.length) { refreshReading = function () {}; readingEl.hidden = false; return; }
 
@@ -536,7 +557,7 @@
       if (typeof b.g === 'string' && /^\d{1,5}\/\d{1,5}$/.test(b.g)) it.g = b.g;
       out.push(it);
     });
-    return out;
+    return sortReading(out);
   }
   // 목록이 달라졌는지 비교 (읽은 양은 따로 처리하므로 제외)
   function sigOf(list) {
@@ -1353,6 +1374,8 @@
   }
   function drawStats(list, all) {
     statsEl.textContent = '';
+    var oldCount = document.getElementById('title').querySelector('.count');
+    if (oldCount) oldCount.remove();
     if (!all.length) return;
     var count = document.createElement('div');
     count.className = 'count';
@@ -1360,7 +1383,7 @@
     var unit = document.createElement('small');
     unit.textContent = '권';
     count.appendChild(unit);
-    statsEl.appendChild(count);
+    document.getElementById('title').appendChild(count);
 
     var meta = document.createElement('div');
     meta.className = 'meta';
