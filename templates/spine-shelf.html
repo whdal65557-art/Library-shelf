@@ -11,7 +11,7 @@
   html, body { margin:0; background:#fff; color:var(--ink);
     font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif; }
   .wrap { max-width:1100px; margin:0 auto; padding:20px 16px 28px; }
-  h1 { display:flex; align-items:baseline; margin:0 0 14px; font-size:28px; font-weight:800; letter-spacing:-.04em; }
+  h1 { position:relative; display:flex; justify-content:center; align-items:baseline; margin:0 0 14px; font-size:28px; font-weight:800; letter-spacing:-.04em; }
   .bar { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:space-between;
     padding-top:0; }
   .tabs { display:flex; flex-wrap:wrap; gap:6px; }
@@ -127,6 +127,10 @@
   .ghead.rc { display:flex; align-items:baseline; }
   .ghead.rh .radd { align-self:center; }
   .ghead .radd + .count { margin-left:0; }
+  h1 .count { position:absolute; right:0; bottom:3px; margin:0; padding:0; }
+  .ghead.rc { position:relative; justify-content:center; }
+  .ghead.rc .count { position:absolute; right:0; bottom:2px; margin:0; padding:0; }
+  .ghead.rc .radd { position:absolute; left:0; top:50%; transform:translateY(-50%); margin:0; }
   .ghead .count small, .ghead.rh .count small { font-size:13px; font-weight:600; color:inherit; letter-spacing:0; margin-left:1px; }
   .radd { margin-left:auto; font:inherit; font-size:12px; font-weight:700; letter-spacing:0; padding:5px 12px; border:1px solid var(--line);
     border-radius:999px; background:#fff; color:#000; cursor:pointer; -webkit-tap-highlight-color:transparent; }
@@ -563,15 +567,15 @@
   function sigOf(list) {
     return JSON.stringify(list.map(function (b) { return [b.i || '', b.t, b.c || '', b.u || '', b.x || '', b.xr ? 1 : 0]; }));
   }
-  function fetchLiveReading(fresh) {
+  function fetchLiveReading(fresh, retried) {
     if (!cfg.reading || VIEW === 'shelf' || !window.fetch) return;
     var ctl = window.AbortController ? new AbortController() : null;
     var to = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
-    fetch(TRACKER + 'pub/reading', { credentials: 'omit', cache: fresh ? 'no-store' : 'default', signal: ctl ? ctl.signal : undefined })
+    fetch(TRACKER + 'pub/reading', { credentials: 'omit', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         clearTimeout(to);
-        if (!j || j.ok !== true || !Array.isArray(j.items)) return;
+        if (!j || j.ok !== true || !Array.isArray(j.items)) { if (!retried) setTimeout(function () { fetchLiveReading(fresh, true); }, 3000); return; }
         var live = cleanLive(j.items);
         if (sigOf(live) === sigOf(reading)) {
           // 목록은 그대로이면 읽은 양만 갱신
@@ -582,7 +586,7 @@
         reading = live;
         drawReading(curReadId, true);
       })
-      .catch(function () { clearTimeout(to); });
+      .catch(function () { clearTimeout(to); if (!retried) setTimeout(function () { fetchLiveReading(fresh, true); }, 3000); });
   }
 
   // ----- 연간 책장 라이브 조회: 열릴 때 트래커에서 읽었음 목록을 받아 달라졌으면 다시 그려요 (실패하면 만들어 둔 책장 그대로) -----
@@ -1317,7 +1321,7 @@
       var dbn = document.createElement('button');
       dbn.type = 'button';
       dbn.className = 'dbtn';
-      dbn.textContent = '상세 보기';
+      dbn.textContent = '독서 일지';
       dbn.addEventListener('click', function (e) { e.stopPropagation(); hideTip(); openDetail(b, tipDetId); });
       tip.appendChild(dbn);
     }
