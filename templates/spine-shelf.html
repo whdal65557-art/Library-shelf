@@ -117,6 +117,12 @@
   .rarrow:hover { border-color:#999; }
   @media (hover:none) { .rarrow { display:none; } }
   @media (max-width:640px) { .rwrap { --cw:min(210px, 58vw); } }
+  @media (min-width:641px) {
+    .rwrap { --cw:200px; --gap:6px; }
+    .rslide { transform:scale(.86); opacity:.6; }
+    .rslide.on { transform:none; opacity:1; }
+    .ghead.rh.rc { margin:10px 0 22px; }
+  }
   .group { margin-top:6px; }
   .group:first-child { margin-top:0; }
   .ghead { font-size:15px; font-weight:800; letter-spacing:-.02em; margin:14px 0 -6px; }
